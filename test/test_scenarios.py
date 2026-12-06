@@ -66,6 +66,25 @@ class TestConnectionProblems(ScenarioTestCase):
         self.assertEqual(r.notifications, ["addon#30014"])
 
 
+class TestSelfSignedCertificate(unittest.TestCase):
+    def setUp(self):
+        self.ha = FakeHA(tls=True).start()
+
+    def tearDown(self):
+        self.ha.stop()
+
+    def test_certificate_problem_is_named(self):
+        r = run_plugin(ha_server=self.ha.url, ha_key=self.ha.token, ha_request_attempts="5")
+        self.assertIsNone(r.error, r.error)
+        self.assertEqual(r.notifications, ["addon#30023"])
+        self.assertEqual(len(xbmc.WAITS), 0)            # no pointless retries
+
+    def test_works_with_checking_turned_off(self):
+        r = run_plugin(ha_server=self.ha.url, ha_key=self.ha.token, ha_check_ssl="false")
+        self.assertIsNone(r.error, r.error)
+        self.assertEqual(r.props["Weather.IsFetched"], "true")
+
+
 class TestTokenProblems(ScenarioTestCase):
     def test_bad_token_asks_ha_only_once(self):
         r = self.run_ok(ha_key="eyJ.wrong.token", ha_request_attempts="5")

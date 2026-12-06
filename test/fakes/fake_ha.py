@@ -1,9 +1,15 @@
 """A tiny fake Home Assistant REST API for tests. Serves only what the add-on uses."""
 import copy
 import json
+import os
+import shutil
+import ssl
+import subprocess
+import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import SkipTest as unittest_skip
 from urllib.parse import urlparse
 
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJmYWtlIn0.c2lnbmF0dXJl"
@@ -64,7 +70,8 @@ def daily(n=7):
 class FakeHA:
     """Configure .entities / .forecasts / .raw, start(), use .url, stop()."""
 
-    def __init__(self):
+    def __init__(self, tls=False):
+        self.tls = tls      # serve https with a freshly made self-signed certificate
         self.token = TOKEN
         self.entities = {"weather.forecast_home": weather_state(), "sun.sun": sun_state()}
         self.forecasts = {"hourly": hourly(), "daily": daily()}
@@ -120,12 +127,27 @@ class FakeHA:
                 self._handle("POST")
 
         self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        if self.tls:
+            self._server.socket = self._self_signed_context().wrap_socket(self._server.socket, server_side=True)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self
 
     @property
     def url(self):
-        return "http://127.0.0.1:%d" % self._server.server_port
+        return "%s://127.0.0.1:%d" % ("https" if self.tls else "http", self._server.server_port)
+
+    @staticmethod
+    def _self_signed_context():
+        if not shutil.which("openssl"):
+            raise unittest_skip("openssl not available")
+        folder = tempfile.mkdtemp(prefix="fake-ha-tls-")
+        key, cert = os.path.join(folder, "key.pem"), os.path.join(folder, "cert.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", cert],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        return context
 
     def stop(self):
         if self._server:
