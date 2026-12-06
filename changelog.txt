@@ -1,0 +1,11 @@
+0.0.6.7 Beta
+
+Mostly a stability release, nothing new to set up.
+
+- no more script errors when HA is restarting, unreachable or sends something unexpected (weather "unavailable", missing sun entity, wind in knots etc)
+- if HA is away for a while the last weather stays on screen instead of going blank
+- error messages now say what's actually wrong, and the same one doesn't pop up every 30 min anymore
+- token or address with extra spaces, "Bearer " in front or without http:// just works now
+- if the weather entity name is wrong it tells you which one it couldn't find
+- sun entity is optional now
+- removed 3 dependencies that weren't used at all
