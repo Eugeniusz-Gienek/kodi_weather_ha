@@ -1,10 +1,11 @@
+import time
 import urllib.parse
-from typing import Dict, Union
+from typing import Callable, Dict, Union
 
 import requests, urllib3
 from requests import RequestException
 
-from ._errors import RequestError
+from ._errors import RequestError, RequestErrorCode
 from ._forecast import (
     HomeAssistantForecast, HomeAssistantCurrentForecast, HomeAssistantHourlyForecast, HomeAssistantDailyForecast
 )
@@ -14,63 +15,85 @@ from ._sun import HomeAssistantSunInfo, HomeAssistantSunState
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 class HomeAssistantAdapter:
+    TIMEOUT = (5, 15)   # seconds: connect, read
+
     @staticmethod
     def __make_headers_from_token(token: str) -> Dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
+    # Only these can get better on their own. A 401 or 404 won't, and every retried 401 is one more
+    # "invalid authentication" warning in HA's log (or a step closer to an IP ban if that's enabled).
+    _RETRYABLE_STATUS = (408, 429, 500, 502, 503, 504)
+
+    @staticmethod
+    def _default_wait(seconds: float) -> bool:
+        """Sleeps; returns True if we should give up (the Kodi side passes an abort-aware version)."""
+        time.sleep(seconds)
+        return False
+
+    @staticmethod
+    def __api_url(server_url: str, path: str) -> str:
+        # Home Assistant can't live under a sub path, so only scheme://host:port of the setting counts.
+        parts = urllib.parse.urlsplit(server_url)
+        return "%s://%s%s" % (parts.scheme, parts.netloc, path)
+
     @staticmethod
     def __request(url: str, token: str, post: bool = False,
-                  data: Union[Dict[str, str], None] = None, check_ssl = True, request_attempts = 5) -> requests.Response:
-        err_code_received = -1
-        err_msg = "Unknown error"
-        default_request_attempts = 5
-        is_http = True
-        if len(url) > 4:
-             is_http = url[:5] != 'https'
+                  data: Union[Dict[str, str], None] = None, check_ssl = True, request_attempts = 5,
+                  wait: Callable[[float], bool] = None) -> requests.Response:
+        method = "POST" if post else "GET"
+        wait = wait or HomeAssistantAdapter._default_wait
         try:
-            request_attempts = max(1,int(request_attempts))
-        except TypeError:
-            request_attempts = default_request_attempts
-        except ValueError:
-            request_attempts = default_request_attempts
-        for i in range(request_attempts):
+            request_attempts = max(1, int(request_attempts))
+        except (TypeError, ValueError):
+            request_attempts = 5
+        headers = HomeAssistantAdapter.__make_headers_from_token(token=token)
+        err_code_received = RequestErrorCode.UNREACHABLE
+        err_msg = "No response"
+        for attempt in range(request_attempts):
+            # 1, 2, 4, 8, 8... seconds between attempts - gives the network time to come up after boot
+            if attempt and wait(min(2 ** (attempt - 1), 8)):
+                break
             try:
+                # verify= is simply ignored by requests for plain http, so one code path is enough
                 if post:
-                    if not is_http:
-                        # HTTPS
-                        r = requests.post(
-                            url=url, headers=HomeAssistantAdapter.__make_headers_from_token(token=token), json=data,
-                            params={"return_response": True}, verify=check_ssl
-                        )
-                    else:
-                        # HTTP
-                        r = requests.post(
-                            url=url, headers=HomeAssistantAdapter.__make_headers_from_token(token=token), json=data,
-                            params={"return_response": True}
-                        )
+                    r = requests.post(url=url, headers=headers, json=data, params={"return_response": True},
+                                      verify=check_ssl, timeout=HomeAssistantAdapter.TIMEOUT)
                 else:
-                    if not is_http:
-                        # HTTPS
-                        r = requests.get(
-                            url=url, headers=HomeAssistantAdapter.__make_headers_from_token(token=token), params=data, verify=check_ssl
-                        )
-                    else:
-                        # HTTP
-                         r = requests.get(
-                            url=url, headers=HomeAssistantAdapter.__make_headers_from_token(token=token), params=data
-                        )
-                if r.ok:
-                    return r
-            except RequestException:
-                #raise RequestError(error_code=-1, url=url, method="POST" if post else "GET", body="")
-                err_code_received = -1
-                err_msg = "Unknown error"
-            if not r.ok:
-                #raise RequestError(error_code=r.status_code, url=url, method="POST" if post else "GET", body=r.text)
-                err_code_received = r.status_code
-                err_msg = r.text
-        raise RequestError(error_code=err_code_received, url=url, method="POST" if post else "GET", body=err_msg)
-        #return False
+                    r = requests.get(url=url, headers=headers, params=data, verify=check_ssl,
+                                     timeout=HomeAssistantAdapter.TIMEOUT)
+            except requests.exceptions.SSLError as e:
+                err_code_received, err_msg = RequestErrorCode.SSL, str(e)
+                break   # a certificate won't fix itself in a few seconds
+            except (requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema,
+                    requests.exceptions.InvalidURL, ValueError) as e:
+                err_code_received, err_msg = RequestErrorCode.BAD_URL, str(e)
+                break
+            except RequestException as e:
+                err_code_received, err_msg = RequestErrorCode.UNREACHABLE, str(e)
+                continue
+            if r.ok:
+                return r
+            err_code_received, err_msg = r.status_code, r.text
+            if r.status_code not in HomeAssistantAdapter._RETRYABLE_STATUS:
+                break
+        raise RequestError(error_code=err_code_received, url=url, method=method, body=err_msg)
+
+    @staticmethod
+    def __json(response: requests.Response) -> dict:
+        """Home Assistant always answers its API with a JSON object; anything else means we're
+        talking to something else (wrong port, a reverse proxy's login page, a router page...)."""
+        try:
+            data = response.json()
+        except ValueError:
+            raise RequestError(error_code=RequestErrorCode.NOT_HOME_ASSISTANT, url=response.url,
+                               method=response.request.method if response.request else "GET",
+                               body=response.text[:500])
+        if not isinstance(data, dict):
+            raise RequestError(error_code=RequestErrorCode.NOT_HOME_ASSISTANT, url=response.url,
+                               method=response.request.method if response.request else "GET",
+                               body=response.text[:500])
+        return data
 
     @staticmethod
     def filter_attributes(attributes_received,forecast_type='current'):
@@ -126,16 +149,17 @@ class HomeAssistantAdapter:
         return output_attributes
 
     @staticmethod
-    def get_forecast(server_url: str, entity_id: str, token: str, check_ssl: bool, request_attempts: int) -> HomeAssistantForecast:
+    def get_forecast(server_url: str, entity_id: str, token: str, check_ssl: bool, request_attempts: int,
+                     wait: Callable[[float], bool] = None) -> HomeAssistantForecast:
         # Based on Home Assistant's WeatherEntityFeature IntFlag
         FORECAST_DAILY = 1
         FORECAST_HOURLY = 2
 
-        current_url = urllib.parse.urljoin(base=server_url, url=f"/api/states/{entity_id}")
-        forecast_url = urllib.parse.urljoin(base=server_url, url="/api/services/weather/get_forecasts")
+        current_url = HomeAssistantAdapter.__api_url(server_url, f"/api/states/{entity_id}")
+        forecast_url = HomeAssistantAdapter.__api_url(server_url, "/api/services/weather/get_forecasts")
 
-        current = HomeAssistantAdapter.__request(url=current_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts)
-        current_json = current.json()
+        current = HomeAssistantAdapter.__request(url=current_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait)
+        current_json = HomeAssistantAdapter.__json(current)
         current_forecast_attributes = HomeAssistantAdapter.filter_attributes(current_json["attributes"], 'current')
         current_forecast_attributes['condition'] = current_json['state']
         supported_features = current_json.get("attributes", {}).get("supported_features", 0)
@@ -146,9 +170,9 @@ class HomeAssistantAdapter:
         if supported_features & FORECAST_HOURLY:
             try:
                 hourly = HomeAssistantAdapter.__request(
-                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "hourly"}, check_ssl=check_ssl, request_attempts=request_attempts
+                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "hourly"}, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait
                 )
-                hourly_forecast_attributes = [HomeAssistantAdapter.filter_attributes(hourly_forecast, 'hourly') for hourly_forecast in hourly.json()["service_response"][entity_id]["forecast"]]
+                hourly_forecast_attributes = [HomeAssistantAdapter.filter_attributes(hourly_forecast, 'hourly') for hourly_forecast in HomeAssistantAdapter.__json(hourly)["service_response"][entity_id]["forecast"]]
             except RequestError:
                 hourly_forecast_attributes = []
 
@@ -156,9 +180,9 @@ class HomeAssistantAdapter:
         if supported_features & FORECAST_DAILY:
             try:
                 daily = HomeAssistantAdapter.__request(
-                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "daily"}, check_ssl=check_ssl, request_attempts=request_attempts
+                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "daily"}, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait
                 )
-                daily_forecast_attributes = [HomeAssistantAdapter.filter_attributes(daily_forecast, 'daily') for daily_forecast in daily.json()["service_response"][entity_id]["forecast"]]
+                daily_forecast_attributes = [HomeAssistantAdapter.filter_attributes(daily_forecast, 'daily') for daily_forecast in HomeAssistantAdapter.__json(daily)["service_response"][entity_id]["forecast"]]
             except RequestError:
                 daily_forecast_attributes = []
 
@@ -175,8 +199,9 @@ class HomeAssistantAdapter:
         )
 
     @staticmethod
-    def get_sun_info(server_url: str, entity_id: str, token: str, check_ssl: bool, request_attempts: int) -> HomeAssistantSunInfo:
-        sun_url = urllib.parse.urljoin(base=server_url, url=f"/api/states/{entity_id}")
-        sun = HomeAssistantAdapter.__request(url=sun_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts)
-        sun_data = sun.json()
+    def get_sun_info(server_url: str, entity_id: str, token: str, check_ssl: bool, request_attempts: int,
+                     wait: Callable[[float], bool] = None) -> HomeAssistantSunInfo:
+        sun_url = HomeAssistantAdapter.__api_url(server_url, f"/api/states/{entity_id}")
+        sun = HomeAssistantAdapter.__request(url=sun_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait)
+        sun_data = HomeAssistantAdapter.__json(sun)
         return HomeAssistantSunInfo(**sun_data["attributes"], state=HomeAssistantSunState(sun_data["state"]))

@@ -1,5 +1,8 @@
 from enum import IntEnum
 
+import xbmc
+
+from lib.homeassistant import clean_server_url, clean_token, clean_entity_id
 from lib.kodi import KodiWeatherPluginAdapter, KodiPluginSetting
 
 
@@ -24,6 +27,12 @@ class _HomeAssistantWeatherPluginStrings(IntEnum):
     HOMEASSISTANT_UNAUTHORIZED = 30011
     HOMEASSISTANT_UNREACHABLE = 30013
     HOMEASSISTANT_UNEXPECTED_RESPONSE = 30014
+    HOMEASSISTANT_CANT_REACH = 30021
+    HOMEASSISTANT_NOT_HOMEASSISTANT = 30022
+    HOMEASSISTANT_CERTIFICATE = 30023
+    HOMEASSISTANT_BAD_ADDRESS = 30024
+    HOMEASSISTANT_NO_SUCH_ENTITY = 30025
+    HOMEASSISTANT_UNREADABLE_DATA = 30026
     ADDON_SHORT_NAME = 30200
 
 
@@ -53,8 +62,12 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
 
 
     @property
+    def home_assistant_url_raw(self) -> str:
+        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SERVER) or ""
+
+    @property
     def home_assistant_url(self) -> str:
-        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SERVER)
+        return clean_server_url(self.home_assistant_url_raw)
 
     @property
     def request_attempts(self) -> int:
@@ -62,15 +75,26 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
 
     @property
     def home_assistant_entity_forecast(self) -> str:
-        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_WEATHER_FORECAST_ENTITY_ID)
+        return clean_entity_id(
+            self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_WEATHER_FORECAST_ENTITY_ID),
+            domain="weather"
+        )
 
     @property
     def home_assistant_entity_sun(self) -> str:
-        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SUN_ENTITY_ID)
+        return clean_entity_id(
+            self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SUN_ENTITY_ID),
+            domain="sun"
+        )
 
     @property
     def home_assistant_token(self) -> str:
-        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_TOKEN)
+        return clean_token(self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_TOKEN))
+
+    @staticmethod
+    def wait(seconds: float) -> bool:
+        """Sleep between retries without holding up Kodi's shutdown. True means Kodi is closing."""
+        return xbmc.Monitor().waitForAbort(seconds)
 
     @property
     def override_location(self) -> str:

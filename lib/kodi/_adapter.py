@@ -76,10 +76,16 @@ class KodiWeatherPluginAdapter:
     def required_settings_done(self) -> bool:
         raise NotImplementedError()
 
-    def notification(self, message_id: int) -> None:
+    def notification(self, message_id: int, *args) -> None:
+        message = self._get_localized_string(string_id=message_id)
+        if args:
+            try:
+                message = message % args
+            except (TypeError, ValueError):
+                pass    # a translation with a broken placeholder still shows something
         xbmcgui.Dialog().notification(
             heading=self._kodi_addon.getAddonInfo(id=_KodiMagicValues.ADDON_INFO_NAME_ID),
-            message=self._get_localized_string(string_id=message_id),
+            message=message,
             icon=xbmcgui.NOTIFICATION_ERROR
         )
     

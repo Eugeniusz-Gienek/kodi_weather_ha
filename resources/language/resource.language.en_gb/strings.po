@@ -69,6 +69,30 @@ msgctxt "#30014"
 msgid "Unexpected response from Home Assistant weather server. This is an error."
 msgstr ""
 
+msgctxt "#30021"
+msgid "Can't reach Home Assistant. Check the address and that it's switched on."
+msgstr ""
+
+msgctxt "#30022"
+msgid "Something answered at that address, but it isn't Home Assistant."
+msgstr ""
+
+msgctxt "#30023"
+msgid "Certificate problem. If Home Assistant uses its own certificate, turn off certificate checking."
+msgstr ""
+
+msgctxt "#30024"
+msgid "The Home Assistant address in the settings looks wrong."
+msgstr ""
+
+msgctxt "#30025"
+msgid "Home Assistant has no entity called %s."
+msgstr ""
+
+msgctxt "#30026"
+msgid "Home Assistant sent data the add-on couldn't read."
+msgstr ""
+
 msgctxt "#30018"
 msgid "General"
 msgstr ""

@@ -1,11 +1,11 @@
 """Minimal stand-in for Kodi's xbmc module, enough to run the add-on outside Kodi."""
-import time
 
 LOGDEBUG, LOGINFO, LOGWARNING, LOGERROR, LOGFATAL = 0, 1, 2, 3, 4
 
 REGION = {}
 LOG = []
 BUILTINS = []
+WAITS = []
 STATE = {}
 
 
@@ -17,6 +17,7 @@ def reset():
     })
     del LOG[:]
     del BUILTINS[:]
+    del WAITS[:]
     STATE.clear()
     STATE.update({"playing_video": False})
 
@@ -54,7 +55,7 @@ class Monitor:
         return False
 
     def waitForAbort(self, timeout=None):
-        time.sleep(timeout or 0)
+        WAITS.append(timeout)   # recorded instead of slept, so tests stay fast
         return False
 
 

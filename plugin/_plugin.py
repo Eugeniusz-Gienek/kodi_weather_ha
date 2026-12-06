@@ -1,6 +1,8 @@
 from typing import Tuple, Union
 
-from lib.homeassistant import HomeAssistantAdapter, RequestError, HomeAssistantForecast, HomeAssistantSunInfo
+from lib.homeassistant import (
+    HomeAssistantAdapter, RequestError, RequestErrorCode, HomeAssistantForecast, HomeAssistantSunInfo
+)
 from lib.kodi import KodiLogLevel
 from .util.forecast_converter import ForecastConverter
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter, _HomeAssistantWeatherPluginStrings
@@ -11,7 +13,11 @@ class KodiHomeAssistantWeatherPlugin:
         self._kodi_adapter = _KodiHomeAssistantWeatherPluginAdapter()
         self._kodi_adapter.log("Home Assistant Weather started.")
 
-        if not self._kodi_adapter.required_settings_done():
+        if self._kodi_adapter.home_assistant_url_raw.strip() and not self._kodi_adapter.home_assistant_url:
+            self._kodi_adapter.log("The Home Assistant address in the settings can't be used.", level=KodiLogLevel.ERROR)
+            if not self._kodi_adapter.get_err_not_inform:
+                self._kodi_adapter.notification(message_id=_HomeAssistantWeatherPluginStrings.HOMEASSISTANT_BAD_ADDRESS)
+        elif not self._kodi_adapter.required_settings_done():
             if not self._kodi_adapter.get_err_not_inform:
                 self._kodi_adapter.notification(message_id=_HomeAssistantWeatherPluginStrings.SETTINGS_REQUIRED)
             self._kodi_adapter.log("Settings for Home Assistant Weather not yet provided. Plugin will not work.")
@@ -29,6 +35,7 @@ class KodiHomeAssistantWeatherPlugin:
                     token=self._kodi_adapter.home_assistant_token,
                     check_ssl=self._kodi_adapter.get_check_ssl,
                     request_attempts=self._kodi_adapter.request_attempts,
+                    wait=self._kodi_adapter.wait,
                 ),
                 HomeAssistantAdapter.get_sun_info(
                     server_url=self._kodi_adapter.home_assistant_url,
@@ -36,21 +43,33 @@ class KodiHomeAssistantWeatherPlugin:
                     token=self._kodi_adapter.home_assistant_token,
                     check_ssl=self._kodi_adapter.get_check_ssl,
                     request_attempts=self._kodi_adapter.request_attempts,
+                    wait=self._kodi_adapter.wait,
                 )
             )
         except RequestError as e:
             self._kodi_adapter.log(
-                message=f"Could not retrieve forecast from Home Assistant: {e.error_code}", level=KodiLogLevel.ERROR
+                message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
+                        f"{(e.body or '')[:300]}",
+                level=KodiLogLevel.ERROR
             )
-            if e.error_code == 401:
-                message = _HomeAssistantWeatherPluginStrings.HOMEASSISTANT_UNAUTHORIZED
-            elif e.error_code == -1:
-                message = _HomeAssistantWeatherPluginStrings.HOMEASSISTANT_UNREACHABLE
-            else:
-                message = _HomeAssistantWeatherPluginStrings.HOMEASSISTANT_UNEXPECTED_RESPONSE
+            message, args = self._message_for_error(e)
             if not self._kodi_adapter.get_err_not_inform:
-                self._kodi_adapter.notification(message_id=message)
+                self._kodi_adapter.notification(message, *args)
             return None, None
+
+    def _message_for_error(self, e: RequestError):
+        strings = _HomeAssistantWeatherPluginStrings
+        if e.error_code == 401:
+            return strings.HOMEASSISTANT_UNAUTHORIZED, ()
+        if e.error_code == 404 and "/api/states/" in e.url:
+            return strings.HOMEASSISTANT_NO_SUCH_ENTITY, (e.url.rsplit("/", 1)[-1],)
+        return {
+            RequestErrorCode.UNREACHABLE: strings.HOMEASSISTANT_CANT_REACH,
+            RequestErrorCode.NOT_HOME_ASSISTANT: strings.HOMEASSISTANT_NOT_HOMEASSISTANT,
+            RequestErrorCode.SSL: strings.HOMEASSISTANT_CERTIFICATE,
+            RequestErrorCode.BAD_URL: strings.HOMEASSISTANT_BAD_ADDRESS,
+            RequestErrorCode.UNEXPECTED_DATA: strings.HOMEASSISTANT_UNREADABLE_DATA,
+        }.get(e.error_code, strings.HOMEASSISTANT_UNEXPECTED_RESPONSE), ()
 
     def apply_forecast(self):
         forecast, sun_info = self._get_forecast_handling_errors()
