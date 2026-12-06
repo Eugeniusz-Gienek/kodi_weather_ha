@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from ._doctor import Finding, is_home_assistant
+from ._doctor import Finding, probe
 from ._input import clean_server_url
 from ._login import local_ip_towards
 
@@ -61,7 +61,7 @@ class FoundHomeAssistant:
     name: str = ""
     uuid: str = ""
     version: str = ""
-    finding: str = Finding.OK           # OK or NOT_ONBOARDED - both are "HA is here"
+    finding: str = Finding.OK           # OK, NOT_ONBOARDED, or CERTIFICATE (HA, but certificate not trusted)
 
 
 # -- DNS wire format (only what mDNS answers contain) ------------------------------------------
@@ -239,14 +239,19 @@ def find_home_assistants(extra_candidates: Iterable[str] = (), mdns_timeout: flo
 
     def first_working(group):
         announcement, urls = group
+        props = announcement.properties if announcement else {}
+        fallback = None
         for url in urls:
-            finding = is_home_assistant(url, check_ssl)
+            finding, url = probe(url, check_ssl)
             trace.append("tried %s: %s" % (url, finding))
-            if finding in (Finding.OK, Finding.NOT_ONBOARDED):
-                props = announcement.properties if announcement else {}
-                return FoundHomeAssistant(url=url, name=props.get("location_name", ""), uuid=props.get("uuid", ""),
-                                          version=props.get("version", ""), finding=finding)
-        return None
+            if finding in (Finding.OK, Finding.NOT_ONBOARDED) or (finding == Finding.CERTIFICATE and announcement):
+                found = FoundHomeAssistant(url=url, name=props.get("location_name", ""), uuid=props.get("uuid", ""),
+                                           version=props.get("version", ""), finding=finding)
+                if finding != Finding.CERTIFICATE:
+                    return found
+                # it announced itself, so it IS HA - only its certificate isn't trusted (yet)
+                fallback = fallback or found
+        return fallback
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = [r for r in pool.map(first_working, groups) if r is not None]

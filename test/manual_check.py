@@ -4,6 +4,8 @@
     python3 test/manual_check.py doctor  http://192.168.1.10:8123 [entity_id]   (token from $HA_TOKEN)
     python3 test/manual_check.py login   http://192.168.1.10:8123 [--port 8099]
 
+Add --insecure to skip certificate checks. Better, for your own CA: REQUESTS_CA_BUNDLE=/path/ca.pem
+
 `login` prints an address to open on your phone (same Wi-Fi). It never prints the token itself;
 the test token shows up in HA under Profile -> Security -> Long-lived access tokens, delete it there
 afterwards if you don't want to keep it.
@@ -20,22 +22,28 @@ from lib.homeassistant import (  # noqa: E402
 )
 
 
+CHECK_SSL = "--insecure" not in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--insecure"]
+
+
 def discover(debug=False):
     print("Looking for Home Assistant on the network (a few seconds)...")
     trace = []
-    found = find_home_assistants(trace=trace)
+    found = find_home_assistants(trace=trace, check_ssl=CHECK_SSL)
     if debug:
         print("\n".join("  . " + line for line in trace))
     for f in found:
         print("  %-35s name=%r version=%s uuid=%s %s" % (f.url, f.name, f.version, f.uuid or "-",
-                                                         "(not set up yet)" if f.finding != "ok" else ""))
+                                                         "" if f.finding == "ok" else "(%s)" % f.finding))
     if not found:
         print("  nothing found")
 
 
 def doctor(url, entity_id="weather.forecast_home"):
-    d = diagnose(url, os.environ.get("HA_TOKEN", ""), entity_id)
+    d = diagnose(url, os.environ.get("HA_TOKEN", ""), entity_id, check_ssl=CHECK_SSL)
     print("finding: %s  %s" % (d.finding, d.detail))
+    if d.url_changed:
+        print("works as %s (not %s)" % (d.url, d.url_given))
     print("HA %s, location %r" % (d.ha_version or "?", d.location_name))
     for e in d.weather_entities:
         print("  %-35s %-25r state=%s hourly=%s daily=%s" % (e.entity_id, e.name, e.state, e.hourly, e.daily))
@@ -46,7 +54,7 @@ def doctor(url, entity_id="weather.forecast_home"):
 def login(url, port=0):
     url = clean_server_url(url)
     local_ip = local_ip_towards(urllib.parse.urlsplit(url).hostname)
-    session = PhoneLogin(url, local_ip, unique_token_name(platform.node() + " test"), port=port)
+    session = PhoneLogin(url, local_ip, unique_token_name(platform.node() + " test"), port=port, check_ssl=CHECK_SSL)
     print("Open this on your phone (same Wi-Fi):\n\n    %s\n" % session.start())
     print("Waiting up to 10 minutes, Ctrl+C to give up...")
     try:
@@ -62,7 +70,7 @@ def login(url, port=0):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
+    args = ARGS
     if args[:1] == ["discover"]:
         discover(debug="--debug" in args)
     elif args[:1] == ["doctor"] and len(args) >= 2:

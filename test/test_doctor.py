@@ -84,6 +84,28 @@ class TestFindings(DoctorTestCase):
         self.assertEqual(d.finding, Finding.OK)
 
 
+class TestWrongScheme(unittest.TestCase):
+    def test_http_typed_but_ha_speaks_https(self):
+        with FakeHA(tls=True) as ha:
+            typed = ha.url.replace("https://", "http://")
+            d = diagnose(typed, ha.token, "weather.forecast_home", check_ssl=False)
+            self.assertEqual(d.finding, Finding.OK)
+            self.assertEqual(d.url, ha.url)
+            self.assertTrue(d.url_changed)
+            d = diagnose(typed, ha.token, "weather.forecast_home")      # certificate still checked
+            self.assertEqual((d.finding, d.url), (Finding.CERTIFICATE, ha.url))
+
+    def test_https_typed_but_ha_speaks_http(self):
+        with FakeHA() as ha:
+            d = diagnose(ha.url.replace("http://", "https://"), ha.token, "weather.forecast_home")
+            self.assertEqual((d.finding, d.url), (Finding.OK, ha.url))
+            self.assertTrue(d.url_changed)
+
+    def test_really_unreachable_stays_unreachable(self):
+        d = diagnose("http://127.0.0.1:1", "x", "weather.x")
+        self.assertEqual((d.finding, d.url, d.url_changed), (Finding.UNREACHABLE, "http://127.0.0.1:1", False))
+
+
 class TestSelfSigned(unittest.TestCase):
     def test_certificate(self):
         with FakeHA(tls=True) as ha:

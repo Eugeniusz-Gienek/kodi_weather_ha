@@ -133,6 +133,21 @@ class TestHttpsWithOwnCertificate(unittest.TestCase):
         self.assertTrue(outcome.ok, outcome)
         self.assertEqual(len(ha.revoked), 1)
 
+    def test_private_ca_trusted_via_requests_ca_bundle(self):
+        """Like a home CA: requests AND the websocket must trust the same CA file."""
+        import os
+        from unittest import mock
+        with FakeHA(tls=True) as ha:
+            with mock.patch.dict(os.environ, {"REQUESTS_CA_BUNDLE": ha.cert_path}):
+                login = PhoneLogin(ha.url, "127.0.0.1", NAME, check_ssl=True)
+                phone_url = login.start()
+                result = {}
+                waiter = threading.Thread(target=lambda: result.update(outcome=login.wait(timeout=20)))
+                waiter.start()
+                requests.get(phone_url, timeout=30)
+                waiter.join(25)
+            self.assertTrue(result["outcome"].ok, result["outcome"])
+
     def test_certificate_problem_is_reported(self):
         outcome, ha = self.login_against(check_ssl=True)
         self.assertEqual(outcome.error, LoginError.UNREACHABLE)

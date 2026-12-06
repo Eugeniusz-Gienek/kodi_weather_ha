@@ -4,7 +4,7 @@ Always ends with exactly ONE answer, so the user is told one thing to fix - neve
 Used by the "test connection" button, the setup wizard and the self-repair logic.
 """
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import requests
 
@@ -50,7 +50,8 @@ class WeatherEntity:
 class Diagnosis:
     finding: str
     detail: str = ""                    # for the log only, never shown as the main message
-    url: str = ""                       # cleaned address that was checked
+    url: str = ""                       # the address that was checked (http/https corrected if needed)
+    url_given: str = ""                 # what the settings said, cleaned
     entity_id: str = ""                 # cleaned entity id that was checked
     ha_version: str = ""
     location_name: str = ""
@@ -59,6 +60,11 @@ class Diagnosis:
     @property
     def ok(self) -> bool:
         return self.finding == Finding.OK
+
+    @property
+    def url_changed(self) -> bool:
+        """True when the address only works with the other scheme - worth saving to the settings."""
+        return bool(self.url and self.url_given and self.url != self.url_given)
 
     @property
     def suggested_entity(self) -> Optional[WeatherEntity]:
@@ -99,19 +105,46 @@ def _json(response: requests.Response):
         return None
 
 
-def is_home_assistant(url: str, check_ssl: bool = True) -> str:
-    """Asks the one page HA serves to anybody (the login providers). Returns a Finding:
-    OK (it's HA), NOT_ONBOARDED, NOT_HOME_ASSISTANT, UNREACHABLE, CERTIFICATE or BAD_URL."""
+def _probe_once(url: str, check_ssl: bool):
+    """(finding, scheme_mixup): scheme_mixup means "try the other scheme" - plain http spoken to an
+    https port (connection opens, then gets dropped) or https spoken to a plain http port (SSL error)."""
     try:
-        r = _get(url + "/auth/providers", None, check_ssl)
-    except _Stop as stop:
-        return stop.finding
+        r = requests.get(url + "/auth/providers", verify=check_ssl, timeout=_TIMEOUT)
+    except requests.exceptions.SSLError:
+        return Finding.CERTIFICATE, url.startswith("https://")
+    except requests.exceptions.ConnectionError as e:
+        established = not isinstance(e, requests.exceptions.ConnectTimeout) and "NewConnectionError" not in repr(e)
+        return Finding.UNREACHABLE, url.startswith("http://") and established
+    except requests.exceptions.RequestException as e:
+        return _finding_for_code(code_for_exception(e)), False
+    except ValueError:
+        return Finding.BAD_URL, False
     data = _json(r)
     if r.status_code == 400 and isinstance(data, dict) and data.get("code") == "onboarding_required":
-        return Finding.NOT_ONBOARDED
+        return Finding.NOT_ONBOARDED, False
     if r.ok and (isinstance(data, list) or (isinstance(data, dict) and "providers" in data)):
-        return Finding.OK       # a list is what HA versions before 2023 sent
-    return Finding.NOT_HOME_ASSISTANT
+        return Finding.OK, False    # a list is what HA versions before 2023 sent
+    return Finding.NOT_HOME_ASSISTANT, False
+
+
+def probe(url: str, check_ssl: bool = True) -> Tuple[str, str]:
+    """Is it Home Assistant? Returns (finding, url) - the url may come back with the other scheme
+    when HA turned out to speak https where http was typed (or the other way round)."""
+    finding, mixup = _probe_once(url, check_ssl)
+    if not mixup:
+        return finding, url
+    scheme, rest = url.split("://", 1)
+    other = ("https" if scheme == "http" else "http") + "://" + rest
+    other_finding, _ = _probe_once(other, check_ssl)
+    if other_finding in (Finding.OK, Finding.NOT_ONBOARDED) or (
+            scheme == "http" and other_finding == Finding.CERTIFICATE):
+        return other_finding, other
+    return finding, url
+
+
+def is_home_assistant(url: str, check_ssl: bool = True) -> str:
+    """Just the finding of probe(): OK, NOT_ONBOARDED, NOT_HOME_ASSISTANT, UNREACHABLE, CERTIFICATE, BAD_URL."""
+    return probe(url, check_ssl)[0]
 
 
 def list_weather_entities(url: str, token: str, check_ssl: bool = True) -> List[WeatherEntity]:
@@ -147,11 +180,12 @@ def diagnose(raw_url: str, raw_token: str, raw_entity_id: str, check_ssl: bool =
     url = clean_server_url(raw_url)
     token = clean_token(raw_token)
     entity_id = clean_entity_id(raw_entity_id, domain="weather")
-    result = Diagnosis(finding=Finding.OK, url=url, entity_id=entity_id)
+    result = Diagnosis(finding=Finding.OK, url=url, url_given=url, entity_id=entity_id)
     try:
         if not url:
             raise _Stop(Finding.BAD_URL, "address %r can't be used" % (raw_url or ""))
-        found = is_home_assistant(url, check_ssl)
+        found, url = probe(url, check_ssl)
+        result.url = url
         if found != Finding.OK:
             raise _Stop(found, url)
         if not token:

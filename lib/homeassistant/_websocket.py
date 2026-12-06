@@ -21,7 +21,7 @@ class WebSocketError(Exception):
 class MiniWebSocket:
     """ws:// or wss:// URL in, JSON messages in and out. Use as a context manager."""
 
-    def __init__(self, url: str, check_ssl: bool = True, timeout: float = 15):
+    def __init__(self, url: str, check_ssl: bool = True, timeout: float = 15, cafile: str = None):
         parts = urllib.parse.urlsplit(url)
         secure = parts.scheme in ("wss", "https")
         host = parts.hostname
@@ -32,7 +32,7 @@ class MiniWebSocket:
         try:
             sock = socket.create_connection((host, port), timeout=timeout)
             if secure:
-                context = ssl.create_default_context()
+                context = ssl.create_default_context(cafile=cafile)
                 if not check_ssl:
                     context.check_hostname = False
                     context.verify_mode = ssl.CERT_NONE

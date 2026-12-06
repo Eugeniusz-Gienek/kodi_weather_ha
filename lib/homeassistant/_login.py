@@ -13,6 +13,7 @@ The long-lived token only ever travels between Kodi and HA, never to the phone.
 import base64
 import hashlib
 import html
+import os
 import secrets
 import socket
 import threading
@@ -78,6 +79,11 @@ def unique_token_name(device: str, now: Optional[datetime] = None) -> str:
     now = now or datetime.now()
     device = " ".join((device or "").split())[:40] or "Kodi"
     return "Kodi weather · %s · %s" % (device, now.strftime("%Y-%m-%d %H:%M"))
+
+
+def ca_bundle() -> str:
+    """The CA file requests itself would use, so the websocket trusts exactly the same certificates."""
+    return os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or requests.certs.where()
 
 
 def _pkce_pair():
@@ -248,7 +254,7 @@ class PhoneLogin:
     def _long_lived_token(self, access_token: str) -> LoginOutcome:
         ws_url = "ws" + self.ha_url[len("http"):] + "/api/websocket"
         try:
-            with MiniWebSocket(ws_url, check_ssl=self.check_ssl) as ws:
+            with MiniWebSocket(ws_url, check_ssl=self.check_ssl, cafile=ca_bundle() if self.check_ssl else None) as ws:
                 hello = ws.recv_json()
                 if not isinstance(hello, dict) or hello.get("type") != "auth_required":
                     return LoginOutcome(error=LoginError.TOKEN_CREATION, detail="unexpected greeting")

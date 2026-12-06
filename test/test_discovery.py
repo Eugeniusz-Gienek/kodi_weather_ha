@@ -127,6 +127,23 @@ class TestFinding(unittest.TestCase):
         found = self.find(self.ha.url)
         self.assertEqual(found[0].finding, "not_onboarded")
 
+    def test_announced_ha_with_untrusted_certificate_still_counts(self):
+        from unittest import mock
+        from lib.homeassistant._discovery import Announcement
+        with FakeHA(tls=True) as tls_ha:
+            port = int(tls_ha.url.rsplit(":", 1)[1])
+            announced = Announcement(instance="Dom._home-assistant._tcp.local", port=port, addresses=["127.0.0.1"],
+                                     properties={"uuid": "u1", "location_name": "Dom", "internal_url": tls_ha.url})
+            with mock.patch("lib.homeassistant._discovery.query_mdns", return_value=[announced]):
+                found = find_home_assistants(usual=())
+                self.assertEqual([(f.name, f.finding) for f in found], [("Dom", "certificate")])
+                found = find_home_assistants(usual=(), check_ssl=False)
+                self.assertEqual([(f.url, f.finding) for f in found], [(tls_ha.url, "ok")])
+
+    def test_unannounced_address_with_bad_certificate_is_not_offered(self):
+        with FakeHA(tls=True) as tls_ha:
+            self.assertEqual(find_home_assistants([tls_ha.url], use_mdns=False, usual=()), [])
+
     def test_same_ha_by_two_names_counts_once(self):
         port = self.ha.url.rsplit(":", 1)[1]
         found = self.find(self.ha.url, "http://localhost:%s" % port, "127.0.0.1:%s" % port)
