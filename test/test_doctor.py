@@ -1,0 +1,95 @@
+"""The connection doctor against a fake Home Assistant: one clear answer for every situation."""
+import unittest
+
+import _bench  # noqa: F401  (fake Kodi modules on the path)
+from fake_ha import FakeHA, weather_state
+from lib.homeassistant._doctor import Finding, diagnose
+
+
+class DoctorTestCase(unittest.TestCase):
+    def setUp(self):
+        self.ha = FakeHA().start()
+
+    def tearDown(self):
+        self.ha.stop()
+
+    def check(self, url=None, token=None, entity="weather.forecast_home", **kw):
+        return diagnose(self.ha.url if url is None else url, self.ha.token if token is None else token, entity, **kw)
+
+
+class TestFindings(DoctorTestCase):
+    def test_all_good(self):
+        d = self.check()
+        self.assertEqual(d.finding, Finding.OK)
+        self.assertEqual((d.ha_version, d.location_name), ("2026.12.1", "Home"))
+        self.assertEqual([e.entity_id for e in d.weather_entities], ["weather.forecast_home"])
+        self.assertTrue(d.weather_entities[0].hourly and d.weather_entities[0].daily)
+
+    def test_bad_url(self):
+        self.assertEqual(self.check(url="http://ha:port").finding, Finding.BAD_URL)
+        self.assertEqual(self.check(url="   ").finding, Finding.BAD_URL)
+
+    def test_unreachable(self):
+        self.assertEqual(self.check(url="http://127.0.0.1:1").finding, Finding.UNREACHABLE)
+
+    def test_not_home_assistant(self):
+        self.ha.raw["/auth/providers"] = (200, "<html>my router</html>", "text/html")
+        self.assertEqual(self.check().finding, Finding.NOT_HOME_ASSISTANT)
+
+    def test_ha_never_set_up(self):
+        self.ha.onboarded = False
+        self.assertEqual(self.check().finding, Finding.NOT_ONBOARDED)
+
+    def test_old_ha_providers_list_still_counts(self):
+        self.ha.raw["/auth/providers"] = (200, [{"name": "Home Assistant Local", "type": "homeassistant"}],
+                                          "application/json")
+        self.assertEqual(self.check().finding, Finding.OK)
+
+    def test_no_token_yet(self):
+        self.assertEqual(self.check(token="  ").finding, Finding.NO_TOKEN)
+
+    def test_token_rejected(self):
+        self.assertEqual(self.check(token="eyJ.wrong.token").finding, Finding.TOKEN_REJECTED)
+
+    def test_no_weather_integration(self):
+        del self.ha.entities["weather.forecast_home"]
+        self.assertEqual(self.check().finding, Finding.NO_WEATHER_ENTITIES)
+
+    def test_entity_missing_lists_the_ones_that_exist_and_suggests(self):
+        d = self.check(entity="weather.home")
+        self.assertEqual(d.finding, Finding.ENTITY_MISSING)
+        self.assertEqual(d.suggested_entity.entity_id, "weather.forecast_home")
+        self.assertEqual(d.suggested_entity.name, "Forecast Home")
+
+    def test_entity_unavailable(self):
+        self.ha.entities["weather.forecast_home"]["state"] = "unavailable"
+        self.assertEqual(self.check().finding, Finding.ENTITY_UNAVAILABLE)
+
+    def test_suggestion_prefers_the_only_working_entity(self):
+        broken = weather_state("unavailable")
+        broken["attributes"]["friendly_name"] = "AAA broken"
+        self.ha.entities["weather.broken"] = broken
+        d = self.check(entity="weather.gone")
+        self.assertEqual(len(d.weather_entities), 2)
+        self.assertEqual(d.weather_entities[0].entity_id, "weather.forecast_home")   # working ones first
+        self.assertEqual(d.suggested_entity.entity_id, "weather.forecast_home")
+
+    def test_no_suggestion_when_it_is_really_a_choice(self):
+        self.ha.entities["weather.other"] = weather_state("sunny")
+        self.assertIsNone(self.check(entity="weather.gone").suggested_entity)
+
+    def test_sloppy_input_is_cleaned(self):
+        d = self.check(url=self.ha.url.replace("http://", "") + "/lovelace/0", token=" Bearer %s\n" % self.ha.token,
+                       entity=" Forecast_Home ")
+        self.assertEqual(d.finding, Finding.OK)
+
+
+class TestSelfSigned(unittest.TestCase):
+    def test_certificate(self):
+        with FakeHA(tls=True) as ha:
+            self.assertEqual(diagnose(ha.url, ha.token, "weather.forecast_home").finding, Finding.CERTIFICATE)
+            self.assertEqual(diagnose(ha.url, ha.token, "weather.forecast_home", check_ssl=False).finding, Finding.OK)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,3 +6,4 @@ from ._forecast import (
     HomeAssistantWeatherCondition, HomeAssistantForecastMeta
 )
 from ._sun import HomeAssistantSunInfo
+from ._doctor import diagnose, list_weather_entities, is_home_assistant, Diagnosis, Finding, WeatherEntity

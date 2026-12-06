@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+import requests
+
 
 class RequestErrorCode:
     """Our own (negative) error codes. Positive codes are plain HTTP status codes from Home Assistant."""
@@ -16,3 +18,13 @@ class RequestError(Exception):
     url: str
     method: str
     body: str
+
+
+def code_for_exception(e: Exception) -> int:
+    """Which of our codes a failed request (an exception from requests) means."""
+    if isinstance(e, requests.exceptions.SSLError):
+        return RequestErrorCode.SSL
+    if isinstance(e, (requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema,
+                      requests.exceptions.InvalidURL, ValueError)):
+        return RequestErrorCode.BAD_URL
+    return RequestErrorCode.UNREACHABLE

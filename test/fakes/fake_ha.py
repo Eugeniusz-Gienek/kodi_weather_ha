@@ -1,16 +1,20 @@
 """A tiny fake Home Assistant REST API for tests. Serves only what the add-on uses."""
+import base64
 import copy
+import hashlib
 import json
 import os
+import secrets
+import struct
 import shutil
 import ssl
 import subprocess
 import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import SkipTest as unittest_skip
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJmYWtlIn0.c2lnbmF0dXJl"
 
@@ -79,6 +83,23 @@ class FakeHA:
         self.raw = {}
         self.hits = []
         self._server = None
+        # --- auth side ---------------------------------------------------
+        self.extra_tokens = set()       # long-lived tokens created through the websocket
+        self.onboarded = True
+        self.supports_pkce = True       # HA 2026.10+; older HA ignores code_challenge/code_verifier
+        self.user_logs_in = True        # False: the user never finishes HA's login page
+        self.auth_codes = {}            # code -> dict(client_id, redirect_uri, challenge)
+        self.refresh_tokens = {}        # refresh token -> client_id
+        self.access_tokens = {}         # short-lived access token -> refresh token
+        self.created_tokens = []        # (client_name, lifespan) of long-lived tokens made via websocket
+        self.revoked = []
+        self.ws_ping_first = False      # send a ping before answering, like a real server may
+        self.ws_padding = 0             # make websocket answers this much longer (tests 16/64 bit lengths)
+        self.config = {"location_name": "Home", "version": "2026.12.1", "latitude": 52.23, "longitude": 21.01,
+                       "time_zone": "Europe/Warsaw", "unit_system": {"temperature": "°C"}}
+
+    def valid_token(self, token):
+        return token == self.token or token in self.extra_tokens or token in self.access_tokens
 
     # -- server plumbing -------------------------------------------------
     def start(self):
@@ -103,8 +124,18 @@ class FakeHA:
                 for prefix, (status, body, ctype) in fake.raw.items():
                     if path.startswith(prefix):
                         return self._reply(status, body, ctype)
-                if self.headers.get("Authorization") != "Bearer " + fake.token:
+                if path.startswith("/auth/"):
+                    return self._auth(method, path)
+                if path == "/api/websocket":
+                    return self._websocket()
+                auth = self.headers.get("Authorization") or ""
+                if not auth.startswith("Bearer ") or not fake.valid_token(auth[len("Bearer "):]):
                     return self._reply(401, "401: Unauthorized", "text/plain")
+                if method == "GET" and path == "/api/config":
+                    return self._reply(200, fake.config)
+                if method == "GET" and path == "/api/states":
+                    return self._reply(200, [dict(state, entity_id=entity_id) for entity_id, state in fake.entities.items()
+                                             if isinstance(state, dict)])
                 if method == "GET" and path == "/api/":
                     return self._reply(200, {"message": "API running."})
                 if method == "GET" and path.startswith("/api/states/"):
@@ -120,13 +151,150 @@ class FakeHA:
                         entity_id: {"forecast": copy.deepcopy(fake.forecasts.get(kind, []))}}})
                 return self._reply(404, "404: Not Found", "text/plain")
 
+            # -- /auth/* : enough of HA's OAuth2 (IndieAuth) to log in from a "phone" ---------------
+            def _form(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                return {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode()).items()}
+
+            def _auth(self, method, path):
+                query = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                if method == "GET" and path == "/auth/providers":
+                    if not fake.onboarded:
+                        return self._reply(400, {"message": "Onboarding not finished", "code": "onboarding_required"})
+                    return self._reply(200, {"providers": [{"name": "Home Assistant Local", "id": None,
+                                                            "type": "homeassistant"}], "preselect_remember_me": False})
+                if method == "GET" and path == "/auth/authorize":
+                    client_id, redirect_uri = query.get("client_id", ""), query.get("redirect_uri", "")
+                    if urlparse(client_id).netloc != urlparse(redirect_uri).netloc or not client_id:
+                        return self._reply(400, "Invalid redirect URI", "text/plain")
+                    if not fake.user_logs_in:
+                        return self._reply(200, "<html>HA login page, nobody types anything</html>", "text/html")
+                    code = secrets.token_hex(16)
+                    fake.auth_codes[code] = {"client_id": client_id, "redirect_uri": redirect_uri,
+                                             "challenge": query.get("code_challenge") if fake.supports_pkce else None}
+                    target = redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(
+                        {"code": code, "state": query.get("state", "")})
+                    self.send_response(302)
+                    self.send_header("Location", target)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+                if method == "POST" and path == "/auth/token":
+                    form = self._form()
+                    if form.get("grant_type") != "authorization_code":
+                        return self._reply(400, {"error": "unsupported_grant_type"})
+                    entry = fake.auth_codes.pop(form.get("code", ""), None)
+                    if entry is None or entry["client_id"] != form.get("client_id"):
+                        return self._reply(400, {"error": "invalid_request", "error_description": "Invalid code"})
+                    verifier = form.get("code_verifier") if fake.supports_pkce else None
+                    if entry["challenge"]:
+                        if not verifier:
+                            return self._reply(400, {"error": "invalid_request", "error_description": "Code verifier required"})
+                        digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+                        if digest != entry["challenge"]:
+                            return self._reply(400, {"error": "invalid_grant"})
+                    elif verifier:
+                        return self._reply(400, {"error": "invalid_request"})
+                    refresh, access = secrets.token_hex(32), secrets.token_hex(32)
+                    fake.refresh_tokens[refresh] = entry["client_id"]
+                    fake.access_tokens[access] = refresh
+                    return self._reply(200, {"access_token": access, "token_type": "Bearer", "refresh_token": refresh,
+                                             "expires_in": 1800, "ha_auth_provider": "homeassistant"})
+                if method == "POST" and path == "/auth/revoke":
+                    token = self._form().get("token", "")
+                    if fake.refresh_tokens.pop(token, None) is not None:
+                        fake.revoked.append(token)
+                        for access, refresh in list(fake.access_tokens.items()):
+                            if refresh == token:
+                                del fake.access_tokens[access]
+                    return self._reply(200, b"", "text/plain")
+                return self._reply(404, "404: Not Found", "text/plain")
+
+            # -- /api/websocket : server side of RFC 6455, small messages only ----------------------
+            def _ws_send(self, opcode, payload):
+                header = bytes([0x80 | opcode])
+                if len(payload) < 126:
+                    header += bytes([len(payload)])
+                elif len(payload) < 65536:
+                    header += bytes([126]) + struct.pack(">H", len(payload))
+                else:
+                    header += bytes([127]) + struct.pack(">Q", len(payload))
+                self.wfile.write(header + payload)
+                self.wfile.flush()
+
+            def _ws_send_json(self, message):
+                if fake.ws_ping_first:
+                    self._ws_send(0x9, b"hello?")
+                if fake.ws_padding and message.get("type") == "result":
+                    message = dict(message, padding="x" * fake.ws_padding)
+                self._ws_send(0x1, json.dumps(message).encode())
+
+            def _ws_recv_json(self):
+                while True:
+                    b0, b1 = self.rfile.read(2)
+                    length = b1 & 0x7F
+                    if length == 126:
+                        length = struct.unpack(">H", self.rfile.read(2))[0]
+                    elif length == 127:
+                        length = struct.unpack(">Q", self.rfile.read(8))[0]
+                    if not b1 & 0x80:
+                        raise ValueError("client frames must be masked")
+                    mask = self.rfile.read(4)
+                    data = bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(length)))
+                    opcode = b0 & 0x0F
+                    if opcode == 0x8:
+                        return None
+                    if opcode == 0xA:       # pong
+                        continue
+                    return json.loads(data.decode())
+
+            def _websocket(self):
+                key = self.headers.get("Sec-WebSocket-Key", "")
+                accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+                self.send_response(101, "Switching Protocols")
+                self.send_header("Upgrade", "websocket")
+                self.send_header("Connection", "Upgrade")
+                self.send_header("Sec-WebSocket-Accept", accept.decode())
+                self.end_headers()
+                self.wfile.flush()
+                self.close_connection = True
+                self._ws_send_json({"type": "auth_required", "ha_version": fake.config["version"]})
+                hello = self._ws_recv_json()
+                if not hello or hello.get("type") != "auth" or not fake.valid_token(hello.get("access_token")):
+                    self._ws_send_json({"type": "auth_invalid", "message": "Invalid access token or password"})
+                    return
+                self._ws_send_json({"type": "auth_ok", "ha_version": fake.config["version"]})
+                while True:
+                    msg = self._ws_recv_json()
+                    if msg is None:
+                        return
+                    if msg.get("type") == "auth/long_lived_access_token":
+                        name = msg.get("client_name")
+                        if not name or not isinstance(msg.get("lifespan"), int):
+                            self._ws_send_json({"id": msg.get("id"), "type": "result", "success": False,
+                                                "error": {"code": "invalid_format", "message": "bad request"}})
+                        elif any(name == n for n, _ in fake.created_tokens):
+                            self._ws_send_json({"id": msg.get("id"), "type": "result", "success": False,
+                                                "error": {"code": "unknown_error",
+                                                          "message": "Client name %s already exists" % name}})
+                        else:
+                            token = "eyJllat." + secrets.token_hex(24)
+                            fake.extra_tokens.add(token)
+                            fake.created_tokens.append((name, msg["lifespan"]))
+                            self._ws_send_json({"id": msg.get("id"), "type": "result", "success": True,
+                                                "result": token})
+                    else:
+                        self._ws_send_json({"id": msg.get("id"), "type": "result", "success": False,
+                                            "error": {"code": "unknown_command", "message": "Unknown command."}})
+
             def do_GET(self):
                 self._handle("GET")
 
             def do_POST(self):
                 self._handle("POST")
 
-        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
         if self.tls:
             self._server.socket = self._self_signed_context().wrap_socket(self._server.socket, server_side=True)
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
