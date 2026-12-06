@@ -1,0 +1,61 @@
+"""Minimal stand-in for Kodi's xbmc module, enough to run the add-on outside Kodi."""
+import time
+
+LOGDEBUG, LOGINFO, LOGWARNING, LOGERROR, LOGFATAL = 0, 1, 2, 3, 4
+
+REGION = {}
+LOG = []
+BUILTINS = []
+STATE = {}
+
+
+def reset():
+    REGION.clear()
+    REGION.update({
+        "tempunit": "°C", "speedunit": "km/h", "time": "%H:%M:%S",
+        "dateshort": "%d/%m/%Y", "datelong": "%A, %d %B %Y",
+    })
+    del LOG[:]
+    del BUILTINS[:]
+    STATE.clear()
+    STATE.update({"playing_video": False})
+
+
+def log(msg, level=LOGDEBUG):
+    LOG.append((level, msg))
+
+
+def getRegion(id):
+    return REGION[id]
+
+
+def getLocalizedString(id):
+    return "kodi#%d" % id
+
+
+def executebuiltin(function, wait=False):
+    BUILTINS.append(function)
+
+
+def getCondVisibility(condition):
+    return False
+
+
+class Player:
+    def isPlayingVideo(self):
+        return STATE["playing_video"]
+
+    def isPlaying(self):
+        return STATE["playing_video"]
+
+
+class Monitor:
+    def abortRequested(self):
+        return False
+
+    def waitForAbort(self, timeout=None):
+        time.sleep(timeout or 0)
+        return False
+
+
+reset()
