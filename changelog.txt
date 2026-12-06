@@ -9,3 +9,4 @@ Mostly a stability release, nothing new to set up.
 - if the weather entity name is wrong it tells you which one it couldn't find
 - sun entity is optional now
 - removed 3 dependencies that weren't used at all
+- no space before ° anymore so -19°C fits on narrow skins (thanks @vkononov)
