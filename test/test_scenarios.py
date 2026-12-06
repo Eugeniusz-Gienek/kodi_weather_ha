@@ -28,7 +28,7 @@ class ScenarioTestCase(unittest.TestCase):
 class TestHappyPath(ScenarioTestCase):
     def test_normal_forecast(self):
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertEqual(r.props["Weather.IsFetched"], "true")
         self.assertTrue(r.props["Hourly.1.Temperature"])
         self.assertTrue(r.props["Daily.1.HighTemperature"])
@@ -117,7 +117,7 @@ class TestOddWeatherData(ScenarioTestCase):
             with self.subTest(state=state):
                 self.weather()["state"] = state
                 r = self.run_ok()
-                self.assertEqual(r.props["Current.Temperature"], "3 °C")
+                self.assertEqual(r.props["Current.Temperature"], "3°C")
                 self.assertEqual(r.notifications, [])
 
     def test_wind_in_knots(self):
@@ -128,7 +128,7 @@ class TestOddWeatherData(ScenarioTestCase):
     def test_fahrenheit(self):
         self.weather()["attributes"].update(temperature=37.4, temperature_unit="°F")
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
 
     def test_unknown_units_show_blank_not_wrong(self):
         self.weather()["attributes"].update(temperature_unit="°X", wind_speed_unit="parsec/h")
@@ -139,7 +139,7 @@ class TestOddWeatherData(ScenarioTestCase):
     def test_numbers_as_strings_and_nan(self):
         self.weather()["attributes"].update(temperature="3.4", humidity="NaN", pressure="1012", uv_index="x")
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertEqual(r.props["Current.Humidity"], "")
         self.assertEqual(r.props["Current.UVIndex"], "")
 
@@ -157,7 +157,7 @@ class TestOddWeatherData(ScenarioTestCase):
     def test_no_forecasts_supported(self):
         self.weather()["attributes"]["supported_features"] = 0
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertNotIn(("POST", "/api/services/weather/get_forecasts"), self.ha.hits)
 
     def test_odd_datetimes(self):
@@ -170,7 +170,7 @@ class TestOddWeatherData(ScenarioTestCase):
     def test_broken_forecast_response(self):
         self.ha.raw["/api/services"] = (200, {"service_response": {"weather.other": "nope"}}, "application/json")
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertEqual(r.notifications, [])
 
     def test_unknown_forecast_condition(self):
@@ -189,17 +189,17 @@ class TestSunProblems(ScenarioTestCase):
         self.ha.entities["sun.sun"] = {"state": "unavailable", "attributes": {}}
         r = self.run_ok()
         self.assertEqual(r.props["Today.Sunrise"], "")
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
 
     def test_sun_entity_missing_is_not_an_error(self):
         del self.ha.entities["sun.sun"]
         r = self.run_ok()
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertEqual(r.notifications, [])
 
     def test_sun_setting_left_empty(self):
         r = self.run_ok(ha_sun_entity_id="")
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
 
 
 class TestNoNagging(ScenarioTestCase):
@@ -237,12 +237,12 @@ class TestLastGoodForecast(ScenarioTestCase):
     def test_short_outage_keeps_the_weather(self):
         self.run_ok()
         r = self.run_ok(same_session=True, **self.DOWN)
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
 
     def test_kodi_restart_during_outage_shows_last_weather(self):
         self.run_ok()
         r = self.run_ok(keep_profile=True, **self.DOWN)        # fresh Kodi session, HA down
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Temperature"], "3°C")
         self.assertEqual(r.props["Weather.IsFetched"], "true")
 
     def test_too_old_forecast_is_not_shown(self):
@@ -281,7 +281,7 @@ class TestSafetyNet(ScenarioTestCase):
             forecast_converter.ForecastConverter.translate_ha_forecast_to_kodi_forecast = original
         self.assertTrue(r.logged("please report it with this log"))
         self.assertTrue(r.logged("a bug nobody saw coming"))
-        self.assertEqual(r.props["Current.Temperature"], "3 °C")      # last good weather stays
+        self.assertEqual(r.props["Current.Temperature"], "3°C")      # last good weather stays
 
 
 if __name__ == "__main__":
