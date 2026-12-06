@@ -89,5 +89,99 @@ class TestEntityProblems(ScenarioTestCase):
         self.assertEqual(r.props["Weather.IsFetched"], "true")
 
 
+class TestOddWeatherData(ScenarioTestCase):
+    def weather(self):
+        return self.ha.entities["weather.forecast_home"]
+
+    def test_weather_unavailable_or_unknown(self):
+        for state in ("unavailable", "unknown", "something-new"):
+            with self.subTest(state=state):
+                self.weather()["state"] = state
+                r = self.run_ok()
+                self.assertEqual(r.props["Current.Temperature"], "3 °C")
+                self.assertEqual(r.notifications, [])
+
+    def test_wind_in_knots(self):
+        self.weather()["attributes"]["wind_speed_unit"] = "kn"
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Wind"], "27 km/h")     # 14.4 kn, Kodi converts from km/h
+
+    def test_fahrenheit(self):
+        self.weather()["attributes"].update(temperature=37.4, temperature_unit="°F")
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+
+    def test_unknown_units_show_blank_not_wrong(self):
+        self.weather()["attributes"].update(temperature_unit="°X", wind_speed_unit="parsec/h")
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "")
+        self.assertEqual(r.props["Current.Wind"], "")
+
+    def test_numbers_as_strings_and_nan(self):
+        self.weather()["attributes"].update(temperature="3.4", humidity="NaN", pressure="1012", uv_index="x")
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Current.Humidity"], "")
+        self.assertEqual(r.props["Current.UVIndex"], "")
+
+    def test_missing_attributes(self):
+        self.ha.entities["weather.forecast_home"] = {"state": "sunny"}
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "")
+        self.assertEqual(r.props["Current.Pressure"], "")
+
+    def test_not_a_state_object(self):
+        self.ha.entities["weather.forecast_home"] = {"hello": "world"}
+        r = self.run_ok()
+        self.assertEqual(r.notifications, ["addon#30026"])
+
+    def test_no_forecasts_supported(self):
+        self.weather()["attributes"]["supported_features"] = 0
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertNotIn(("POST", "/api/services/weather/get_forecasts"), self.ha.hits)
+
+    def test_odd_datetimes(self):
+        for i, stamp in enumerate(("2026-12-06T15:00:00Z", "2026-12-06T15:00:00.123+00:00",
+                                   "2026-12-06 15:00+0100", "2026-12-06T15:00:00.1234567+00:00", "garbage", None)):
+            self.ha.forecasts["hourly"][i]["datetime"] = stamp
+        r = self.run_ok()
+        self.assertTrue(r.props["Hourly.1.Time"])
+
+    def test_broken_forecast_response(self):
+        self.ha.raw["/api/services"] = (200, {"service_response": {"weather.other": "nope"}}, "application/json")
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.notifications, [])
+
+    def test_unknown_forecast_condition(self):
+        self.ha.forecasts["daily"][0]["condition"] = "smoke"
+        del self.ha.forecasts["hourly"][0]["condition"]
+        self.run_ok()
+
+
+class TestSunProblems(ScenarioTestCase):
+    def test_sun_has_new_attributes(self):
+        self.ha.entities["sun.sun"]["attributes"]["icon"] = "mdi:weather-night"
+        r = self.run_ok()
+        self.assertTrue(r.props["Today.Sunrise"])
+
+    def test_sun_unavailable(self):
+        self.ha.entities["sun.sun"] = {"state": "unavailable", "attributes": {}}
+        r = self.run_ok()
+        self.assertEqual(r.props["Today.Sunrise"], "")
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+
+    def test_sun_entity_missing_is_not_an_error(self):
+        del self.ha.entities["sun.sun"]
+        r = self.run_ok()
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.notifications, [])
+
+    def test_sun_setting_left_empty(self):
+        r = self.run_ok(ha_sun_entity_id="")
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+
+
 if __name__ == "__main__":
     unittest.main()

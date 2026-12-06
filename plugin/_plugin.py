@@ -28,23 +28,13 @@ class KodiHomeAssistantWeatherPlugin:
     def _get_forecast_handling_errors(self) \
             -> Tuple[Union[HomeAssistantForecast, None], Union[HomeAssistantSunInfo, None]]:
         try:
-            return (
-                HomeAssistantAdapter.get_forecast(
-                    server_url=self._kodi_adapter.home_assistant_url,
-                    entity_id=self._kodi_adapter.home_assistant_entity_forecast,
-                    token=self._kodi_adapter.home_assistant_token,
-                    check_ssl=self._kodi_adapter.get_check_ssl,
-                    request_attempts=self._kodi_adapter.request_attempts,
-                    wait=self._kodi_adapter.wait,
-                ),
-                HomeAssistantAdapter.get_sun_info(
-                    server_url=self._kodi_adapter.home_assistant_url,
-                    entity_id=self._kodi_adapter.home_assistant_entity_sun,
-                    token=self._kodi_adapter.home_assistant_token,
-                    check_ssl=self._kodi_adapter.get_check_ssl,
-                    request_attempts=self._kodi_adapter.request_attempts,
-                    wait=self._kodi_adapter.wait,
-                )
+            forecast = HomeAssistantAdapter.get_forecast(
+                server_url=self._kodi_adapter.home_assistant_url,
+                entity_id=self._kodi_adapter.home_assistant_entity_forecast,
+                token=self._kodi_adapter.home_assistant_token,
+                check_ssl=self._kodi_adapter.get_check_ssl,
+                request_attempts=self._kodi_adapter.request_attempts,
+                wait=self._kodi_adapter.wait,
             )
         except RequestError as e:
             self._kodi_adapter.log(
@@ -56,6 +46,24 @@ class KodiHomeAssistantWeatherPlugin:
             if not self._kodi_adapter.get_err_not_inform:
                 self._kodi_adapter.notification(message, *args)
             return None, None
+        # The sun entity only adds sunrise/sunset and day/night icons - weather without it is still weather
+        sun_info = None
+        if self._kodi_adapter.home_assistant_entity_sun:
+            try:
+                sun_info = HomeAssistantAdapter.get_sun_info(
+                    server_url=self._kodi_adapter.home_assistant_url,
+                    entity_id=self._kodi_adapter.home_assistant_entity_sun,
+                    token=self._kodi_adapter.home_assistant_token,
+                    check_ssl=self._kodi_adapter.get_check_ssl,
+                    request_attempts=1,
+                    wait=self._kodi_adapter.wait,
+                )
+            except RequestError as e:
+                self._kodi_adapter.log(
+                    message=f"No sun info ({e.error_code}), continuing without sunrise/sunset.",
+                    level=KodiLogLevel.WARNING
+                )
+        return forecast, sun_info
 
     def _message_for_error(self, e: RequestError):
         strings = _HomeAssistantWeatherPluginStrings
@@ -75,10 +83,6 @@ class KodiHomeAssistantWeatherPlugin:
         forecast, sun_info = self._get_forecast_handling_errors()
         if forecast is None:
             self._kodi_adapter.log(message="No forecasts were found.", level=KodiLogLevel.WARNING)
-            self._kodi_adapter.clear_weather_properties()
-            return
-        if sun_info is None:
-            self._kodi_adapter.log(message="No sun info was found.", level=KodiLogLevel.WARNING)
             self._kodi_adapter.clear_weather_properties()
             return
         kodi_forecast = ForecastConverter.translate_ha_forecast_to_kodi_forecast(

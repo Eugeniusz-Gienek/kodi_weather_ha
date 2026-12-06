@@ -20,6 +20,15 @@ class HomeAssistantWeatherCondition(str, Enum):
     WINDY_CLOUDY = "windy-cloudy"
     EXCEPTIONAL = "exceptional"
 
+    @classmethod
+    def parse(cls, value) -> Union["HomeAssistantWeatherCondition", None]:
+        """None for anything we don't know: 'unavailable' and 'unknown' (HA starting, integration
+        down), None, or a condition some future HA release adds."""
+        try:
+            return cls(value)
+        except ValueError:
+            return None
+
 
 @dataclass
 class _HomeAssistantForecastCommon:
@@ -48,7 +57,7 @@ class _HomeAssistantFutureForecast:
     precipitation: float
 
     def __post_init__(self):
-        self.condition = HomeAssistantWeatherCondition(self.condition)
+        self.condition = HomeAssistantWeatherCondition.parse(self.condition)
 
 
 @dataclass
@@ -60,7 +69,7 @@ class HomeAssistantCurrentForecast(_HomeAssistantForecastCommon, HomeAssistantFo
     uv_index: float
 
     def __post_init__(self):
-        self.condition = HomeAssistantWeatherCondition(self.condition)
+        self.condition = HomeAssistantWeatherCondition.parse(self.condition)
 
 
 @dataclass

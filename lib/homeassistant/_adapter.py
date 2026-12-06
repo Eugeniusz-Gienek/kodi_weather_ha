@@ -1,3 +1,4 @@
+import math
 import time
 import urllib.parse
 from typing import Callable, Dict, Union
@@ -140,13 +141,63 @@ class HomeAssistantAdapter:
                 'precipitation',
                 'templow',
             ]
+        if not isinstance(attributes_received, dict):
+            attributes_received = {}
         for key in attributes_received:
             if key in allowed_keys:
-                output_attributes[key] = attributes_received[key]
+                output_attributes[key] = HomeAssistantAdapter.__clean_value(key, attributes_received[key])
         for key in allowed_keys:
             if not key in output_attributes:
                 output_attributes[key] = None
         return output_attributes
+
+    _NUMERIC_KEYS = (
+        'temperature', 'dew_point', 'humidity', 'uv_index', 'pressure', 'wind_speed', 'cloud_coverage',
+        'precipitation', 'templow',
+    )
+    _TEXT_KEYS = (
+        'temperature_unit', 'pressure_unit', 'wind_speed_unit', 'precipitation_unit', 'visibility_unit',
+        'attribution', 'friendly_name', 'condition', 'datetime',
+    )
+
+    @staticmethod
+    def __number(value) -> Union[float, None]:
+        if isinstance(value, bool):
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None
+        return number if math.isfinite(number) else None
+
+    @staticmethod
+    def __clean_value(key: str, value):
+        """Some integrations send numbers as strings, NaN, or other surprises - make it predictable."""
+        if key in HomeAssistantAdapter._NUMERIC_KEYS:
+            return HomeAssistantAdapter.__number(value)
+        if key == 'wind_bearing':
+            # a number of degrees, or a compass point like 'NNE' (both are handled later)
+            number = HomeAssistantAdapter.__number(value)
+            if number is not None:
+                return number
+            return value.strip() if isinstance(value, str) and value.strip() else None
+        if key == 'supported_features':
+            number = HomeAssistantAdapter.__number(value)
+            return int(number) if number is not None else 0
+        if key in HomeAssistantAdapter._TEXT_KEYS:
+            return value if isinstance(value, str) else None
+        return value
+
+    @staticmethod
+    def __forecast_items(response_json: dict, entity_id: str) -> list:
+        service_response = response_json.get("service_response")
+        if not isinstance(service_response, dict):
+            return []
+        entry = service_response.get(entity_id)
+        if entry is None and len(service_response) == 1:
+            entry = next(iter(service_response.values()))   # asked for one entity, got one back
+        forecast = entry.get("forecast") if isinstance(entry, dict) else None
+        return [item for item in forecast if isinstance(item, dict)] if isinstance(forecast, list) else []
 
     @staticmethod
     def get_forecast(server_url: str, entity_id: str, token: str, check_ssl: bool, request_attempts: int,
@@ -160,31 +211,27 @@ class HomeAssistantAdapter:
 
         current = HomeAssistantAdapter.__request(url=current_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait)
         current_json = HomeAssistantAdapter.__json(current)
-        current_forecast_attributes = HomeAssistantAdapter.filter_attributes(current_json["attributes"], 'current')
-        current_forecast_attributes['condition'] = current_json['state']
-        supported_features = current_json.get("attributes", {}).get("supported_features", 0)
-        if supported_features is None:
-            supported_features = 0
+        if "attributes" not in current_json and "state" not in current_json:
+            raise RequestError(error_code=RequestErrorCode.UNEXPECTED_DATA, url=current_url, method="GET",
+                               body=str(current_json)[:500])
+        current_forecast_attributes = HomeAssistantAdapter.filter_attributes(current_json.get("attributes"), 'current')
+        current_forecast_attributes['condition'] = current_json.get('state')
+        supported_features = current_forecast_attributes.get("supported_features") or 0
 
-        hourly_forecast_attributes = []
-        if supported_features & FORECAST_HOURLY:
+        def forecasts(kind: str):
+            # a missing hourly or daily forecast is not worth failing the whole update for
             try:
-                hourly = HomeAssistantAdapter.__request(
-                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "hourly"}, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait
+                response = HomeAssistantAdapter.__request(
+                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": kind},
+                    check_ssl=check_ssl, request_attempts=request_attempts, wait=wait
                 )
-                hourly_forecast_attributes = [HomeAssistantAdapter.filter_attributes(hourly_forecast, 'hourly') for hourly_forecast in HomeAssistantAdapter.__json(hourly)["service_response"][entity_id]["forecast"]]
+                items = HomeAssistantAdapter.__forecast_items(HomeAssistantAdapter.__json(response), entity_id)
             except RequestError:
-                hourly_forecast_attributes = []
+                return []
+            return [HomeAssistantAdapter.filter_attributes(item, kind) for item in items]
 
-        daily_forecast_attributes = []
-        if supported_features & FORECAST_DAILY:
-            try:
-                daily = HomeAssistantAdapter.__request(
-                    url=forecast_url, token=token, post=True, data={"entity_id": entity_id, "type": "daily"}, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait
-                )
-                daily_forecast_attributes = [HomeAssistantAdapter.filter_attributes(daily_forecast, 'daily') for daily_forecast in HomeAssistantAdapter.__json(daily)["service_response"][entity_id]["forecast"]]
-            except RequestError:
-                daily_forecast_attributes = []
+        hourly_forecast_attributes = forecasts('hourly') if supported_features & FORECAST_HOURLY else []
+        daily_forecast_attributes = forecasts('daily') if supported_features & FORECAST_DAILY else []
 
         return HomeAssistantForecast(
             current=HomeAssistantCurrentForecast(**current_forecast_attributes),
@@ -204,4 +251,4 @@ class HomeAssistantAdapter:
         sun_url = HomeAssistantAdapter.__api_url(server_url, f"/api/states/{entity_id}")
         sun = HomeAssistantAdapter.__request(url=sun_url, token=token, check_ssl=check_ssl, request_attempts=request_attempts, wait=wait)
         sun_data = HomeAssistantAdapter.__json(sun)
-        return HomeAssistantSunInfo(**sun_data["attributes"], state=HomeAssistantSunState(sun_data["state"]))
+        return HomeAssistantSunInfo.from_state(sun_data.get("state"), sun_data.get("attributes"))

@@ -8,8 +8,8 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-from lib.unit.speed import Speed, SpeedUnits, SpeedKph
-from lib.unit.temperature import Temperature, TemperatureUnits, TemperatureCelsius
+from lib.unit.speed import Speed, SpeedKph, speed_unit
+from lib.unit.temperature import Temperature, TemperatureCelsius, temperature_unit
 
 from ._forecast import KodiForecastData, KodiHourlyForecastData, KodiDailyForecastData
 from ._properties import _KodiWeatherProperties, _KodiHourlyWeatherProperties, _KodiDailyWeatherProperties, \
@@ -32,11 +32,11 @@ class KodiWeatherPluginAdapter:
 
     @property
     def temperature_unit(self) -> Type[Temperature]:
-        return TemperatureUnits[xbmc.getRegion(id=_KodiMagicValues.REGION_TEMPERATURE_UNIT_ID)]
+        return temperature_unit(xbmc.getRegion(id=_KodiMagicValues.REGION_TEMPERATURE_UNIT_ID), default=TemperatureCelsius)
 
     @property
     def wind_speed_unit(self) -> Type[Speed]:
-        return SpeedUnits[xbmc.getRegion(id=_KodiMagicValues.REGION_WIND_SPEED_UNIT_ID)]
+        return speed_unit(xbmc.getRegion(id=_KodiMagicValues.REGION_WIND_SPEED_UNIT_ID), default=SpeedKph)
 
     @property
     def time_format(self) -> str:
@@ -90,6 +90,8 @@ class KodiWeatherPluginAdapter:
         )
     
     def _set_window_property(self, key: str, value: str) -> None:
+        # Kodi only takes strings here; a None anywhere would end the whole update with a TypeError
+        value = "" if value is None else value if isinstance(value, str) else str(value)
         self._window.setProperty(
             key=key,
             value=value
@@ -125,7 +127,7 @@ class KodiWeatherPluginAdapter:
         )   # converted by Kodi from °C
         self._set_window_property(
             key=_KodiWeatherProperties.CURRENT.UV_INDEX,
-            value=str(forecast.Current.uv_index)
+            value=str(forecast.Current.uv_index) if forecast.Current.uv_index is not None else ""
         )
         self._set_window_property(
             key=_KodiWeatherProperties.CURRENT.OUTLOOK_ICON,
@@ -173,7 +175,7 @@ class KodiWeatherPluginAdapter:
         )
         self._set_window_property(
             key=_KodiWeatherProperties.CURRENT.CLOUDINESS,
-            value=percent(forecast.Current.cloudiness)
+            value=percent(forecast.Current.cloudiness) if forecast.Current.cloudiness is not None else ""
         )
         self._set_window_property(
             key=_KodiWeatherProperties.CURRENT.PRESSURE,
@@ -181,11 +183,15 @@ class KodiWeatherPluginAdapter:
         )
         self._set_window_property(
             key=_KodiWeatherProperties.GENERAL.SUNRISE,
-            value=forecast.Current.sunrise.strftime(self.time_format.replace(":%S", "") if remove_seconds else self.time_format)
+            value=forecast.Current.sunrise.strftime(
+                self.time_format.replace(":%S", "") if remove_seconds else self.time_format
+            ) if forecast.Current.sunrise is not None else ""
         )
         self._set_window_property(
             key=_KodiWeatherProperties.GENERAL.SUNSET,
-            value=forecast.Current.sunset.strftime(self.time_format.replace(":%S", "") if remove_seconds else self.time_format)
+            value=forecast.Current.sunset.strftime(
+                self.time_format.replace(":%S", "") if remove_seconds else self.time_format
+            ) if forecast.Current.sunset is not None else ""
         )
 
         # hourly

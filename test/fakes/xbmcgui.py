@@ -15,6 +15,8 @@ class Window:
         self._props = WINDOWS.setdefault(existingWindowId, {})
 
     def setProperty(self, key, value):
+        if not isinstance(key, str) or not isinstance(value, str):   # real Kodi raises here too
+            raise TypeError("setProperty(%r, %r): key and value must be str" % (key, value))
         self._props[key] = value
 
     def getProperty(self, key):
@@ -26,4 +28,6 @@ class Window:
 
 class Dialog:
     def notification(self, heading, message, icon=NOTIFICATION_INFO, time=5000, sound=True):
+        if not isinstance(heading, str) or not isinstance(message, str):
+            raise TypeError("notification(): heading and message must be str")
         NOTIFICATIONS.append(message)

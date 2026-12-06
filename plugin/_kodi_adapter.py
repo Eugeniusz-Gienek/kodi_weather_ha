@@ -46,8 +46,7 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
             bool(self.home_assistant_token)
             and bool(self.home_assistant_url)
             and bool(self.home_assistant_entity_forecast)
-            and bool(self.home_assistant_entity_sun)
-        )
+        )   # the sun entity is optional
     @property
     def get_check_ssl(self) -> bool:
         return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.CHECK_SSL)
