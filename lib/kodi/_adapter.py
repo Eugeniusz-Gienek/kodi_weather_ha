@@ -1,7 +1,9 @@
+import json
 import os.path
+import time
 from abc import abstractmethod
 from datetime import datetime, timezone
-from typing import Type, Union
+from typing import Dict, Type, Union
 
 import xbmc
 import xbmcaddon
@@ -25,6 +27,7 @@ class KodiWeatherPluginAdapter:
         self._kodi_addon = xbmcaddon.Addon()
         self.__addon_id = self._kodi_addon.getAddonInfo(id=_KodiMagicValues.ADDON_INFO_ADDON_ID)
         self._allow_logging = False     # override this after construction if needed
+        self._written = {}              # every weather property set during this run, for the cache
 
     @property
     def cwd(self) -> str:
@@ -69,7 +72,8 @@ class KodiWeatherPluginAdapter:
             return self._kodi_addon.getSetting(id=setting.setting_id)
 
     def log(self, message: str, level: KodiLogLevel = KodiLogLevel.DEBUG):
-        if self._allow_logging:
+        # problems always go to the log - otherwise a user's log never shows what went wrong
+        if self._allow_logging or level in (KodiLogLevel.WARNING, KodiLogLevel.ERROR, KodiLogLevel.CRITICAL):
             xbmc.log(msg=f"[{self.__addon_id}] {message}", level=level.value)
 
     @abstractmethod
@@ -92,11 +96,67 @@ class KodiWeatherPluginAdapter:
     def _set_window_property(self, key: str, value: str) -> None:
         # Kodi only takes strings here; a None anywhere would end the whole update with a TypeError
         value = "" if value is None else value if isinstance(value, str) else str(value)
+        self._written[key] = value
         self._window.setProperty(
             key=key,
             value=value
         )
         self.log(message=f"{key} := {value}", level=KodiLogLevel.DEBUG)
+
+    # -- last good forecast --------------------------------------------------------------------
+    _CACHE_FILE = "last_forecast.json"
+
+    def _profile_path(self, filename: str) -> str:
+        folder = xbmcvfs.translatePath(self._kodi_addon.getAddonInfo(id=_KodiMagicValues.ADDON_INFO_PROFILE_ID))
+        if not xbmcvfs.exists(folder):
+            xbmcvfs.mkdirs(folder)
+        return os.path.join(folder, filename)
+
+    def remember_forecast(self) -> None:
+        """Keep what we just showed, so a short HA outage (or a Kodi restart during one) doesn't blank it."""
+        try:
+            path = self._profile_path(self._CACHE_FILE)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"saved": time.time(), "properties": self._written}, f)
+            os.replace(path + ".tmp", path)
+        except (OSError, TypeError, ValueError) as e:
+            self.log(message=f"Could not save the forecast for later: {e}", level=KodiLogLevel.WARNING)
+
+    def restore_last_forecast(self, max_age_seconds: float) -> bool:
+        """Shows the last good forecast again if it isn't too old. False if there is nothing usable."""
+        try:
+            with open(self._profile_path(self._CACHE_FILE), encoding="utf-8") as f:
+                cached = json.load(f)
+            age = time.time() - float(cached["saved"])
+            properties: Dict[str, str] = cached["properties"]
+            if not isinstance(properties, dict) or not 0 <= age <= max_age_seconds:
+                return False
+            for key, value in properties.items():
+                if isinstance(key, str) and isinstance(value, str):
+                    self._window.setProperty(key=key, value=value)
+        except (OSError, KeyError, TypeError, ValueError):
+            return False
+        self.log(message=f"Showing the last good forecast from {age / 60:.0f} minutes ago.", level=KodiLogLevel.INFO)
+        return True
+
+    # -- telling the user about problems, without nagging -----------------------------------------
+    _PROBLEM_PROPERTY = "weather.ha.problem"
+
+    def notify_problem(self, message_id: int, *args) -> None:
+        """Once per problem per Kodi session, and never on top of a playing video."""
+        home = xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID)
+        problem = "%s|%s" % (message_id, "|".join(str(a) for a in args))
+        if home.getProperty(self._PROBLEM_PROPERTY) == problem:
+            self.log(message="Problem already reported in this session, not showing it again.")
+            return
+        if xbmc.Player().isPlayingVideo():
+            self.log(message="Not interrupting a video with a weather notification.")
+            return   # not marked as reported, so it is shown once the video is over
+        home.setProperty(self._PROBLEM_PROPERTY, problem)
+        self.notification(message_id, *args)
+
+    def problem_solved(self) -> None:
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).clearProperty(self._PROBLEM_PROPERTY)
 
     def clear_weather_properties(self) -> None:
         for property_set in _KodiWeatherProperties.all():

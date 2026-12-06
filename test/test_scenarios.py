@@ -183,5 +183,87 @@ class TestSunProblems(ScenarioTestCase):
         self.assertEqual(r.props["Current.Temperature"], "3 °C")
 
 
+class TestNoNagging(ScenarioTestCase):
+    DOWN = {"ha_server": "http://127.0.0.1:1"}
+
+    def test_same_problem_is_reported_once_per_kodi_session(self):
+        self.assertEqual(self.run_ok(**self.DOWN).notifications, ["addon#30021"])
+        self.assertEqual(self.run_ok(same_session=True, **self.DOWN).notifications, [])
+        self.assertEqual(self.run_ok(same_session=True, **self.DOWN).notifications, [])
+        # Kodi restarted: tell once again
+        self.assertEqual(self.run_ok(keep_profile=True, **self.DOWN).notifications, ["addon#30021"])
+
+    def test_reported_again_after_it_was_fixed_and_broke_again(self):
+        self.run_ok(**self.DOWN)
+        self.run_ok(same_session=True)                  # works again
+        self.assertEqual(self.run_ok(same_session=True, **self.DOWN).notifications, ["addon#30021"])
+
+    def test_a_different_problem_is_reported(self):
+        self.run_ok(**self.DOWN)
+        r = self.run_ok(same_session=True, ha_key="eyJ.wrong.token")
+        self.assertEqual(r.notifications, ["addon#30011"])
+
+    def test_no_popup_over_a_video_but_shown_after(self):
+        self.assertEqual(self.run_ok(playing_video=True, **self.DOWN).notifications, [])
+        self.assertEqual(self.run_ok(same_session=True, **self.DOWN).notifications, ["addon#30021"])
+
+    def test_errors_are_logged_even_with_logging_off(self):
+        r = self.run_ok(logEnabled="false", **self.DOWN)
+        self.assertTrue(r.logged("Could not retrieve forecast"))
+
+
+class TestLastGoodForecast(ScenarioTestCase):
+    DOWN = {"ha_server": "http://127.0.0.1:1"}
+
+    def test_short_outage_keeps_the_weather(self):
+        self.run_ok()
+        r = self.run_ok(same_session=True, **self.DOWN)
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+
+    def test_kodi_restart_during_outage_shows_last_weather(self):
+        self.run_ok()
+        r = self.run_ok(keep_profile=True, **self.DOWN)        # fresh Kodi session, HA down
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")
+        self.assertEqual(r.props["Weather.IsFetched"], "true")
+
+    def test_too_old_forecast_is_not_shown(self):
+        import json, os, xbmcaddon
+        self.run_ok()
+        path = os.path.join(xbmcaddon.INFO["profile"], "last_forecast.json")
+        with open(path) as f:
+            cached = json.load(f)
+        cached["saved"] -= 13 * 60 * 60
+        with open(path, "w") as f:
+            json.dump(cached, f)
+        r = self.run_ok(keep_profile=True, **self.DOWN)
+        self.assertEqual(r.props.get("Current.Temperature", ""), "")
+
+    def test_corrupt_cache_file_is_ignored(self):
+        import os, xbmcaddon
+        self.run_ok()
+        with open(os.path.join(xbmcaddon.INFO["profile"], "last_forecast.json"), "w") as f:
+            f.write("{not json")
+        r = self.run_ok(keep_profile=True, **self.DOWN)
+        self.assertEqual(r.props.get("Current.Temperature", ""), "")
+
+
+class TestSafetyNet(ScenarioTestCase):
+    def test_unforeseen_bug_never_reaches_kodi(self):
+        from plugin.util import forecast_converter
+        original = forecast_converter.ForecastConverter.translate_ha_forecast_to_kodi_forecast
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("a bug nobody saw coming")
+        self.run_ok()
+        forecast_converter.ForecastConverter.translate_ha_forecast_to_kodi_forecast = staticmethod(broken)
+        try:
+            r = self.run_ok(keep_profile=True)
+        finally:
+            forecast_converter.ForecastConverter.translate_ha_forecast_to_kodi_forecast = original
+        self.assertTrue(r.logged("please report it with this log"))
+        self.assertTrue(r.logged("a bug nobody saw coming"))
+        self.assertEqual(r.props["Current.Temperature"], "3 °C")      # last good weather stays
+
+
 if __name__ == "__main__":
     unittest.main()

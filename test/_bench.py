@@ -31,15 +31,18 @@ class Result:
         return any(text in msg for _, msg in self.log)
 
 
-def run_plugin(keep_profile=False, playing_video=False, argv=("1",), **settings):
+def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv=("1",), **settings):
+    """keep_profile: the add-on's data folder survives (like on a real device).
+    same_session: Kodi wasn't restarted since the last run, so window properties are still there."""
     profile = xbmcaddon.INFO.get("profile")
-    window = dict(xbmcgui.WINDOWS.get(WEATHER_WINDOW_ID, {}))
+    windows = {k: dict(v) for k, v in xbmcgui.WINDOWS.items()}
     xbmc.reset()
     xbmcgui.reset()
     xbmcaddon.reset(**settings)
-    if keep_profile:
+    if keep_profile or same_session:
         xbmcaddon.INFO["profile"] = profile
-        xbmcgui.WINDOWS[WEATHER_WINDOW_ID] = window   # Kodi keeps window properties between runs
+    if same_session:
+        xbmcgui.WINDOWS.update(windows)
     xbmc.STATE["playing_video"] = playing_video
     sys.argv = [os.path.join(REPO, "default.py")] + list(argv)
     error = None

@@ -1,3 +1,4 @@
+import traceback
 from typing import Tuple, Union
 
 from lib.homeassistant import (
@@ -9,20 +10,32 @@ from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter, _HomeAssistan
 
 
 class KodiHomeAssistantWeatherPlugin:
+    # How long the last good forecast may stand in for a fresh one. Kodi refreshes every 30 minutes;
+    # past this, showing nothing is more honest than showing old weather.
+    LAST_FORECAST_MAX_AGE = 12 * 60 * 60
+
     def __init__(self):
         self._kodi_adapter = _KodiHomeAssistantWeatherPluginAdapter()
         self._kodi_adapter.log("Home Assistant Weather started.")
 
         if self._kodi_adapter.home_assistant_url_raw.strip() and not self._kodi_adapter.home_assistant_url:
             self._kodi_adapter.log("The Home Assistant address in the settings can't be used.", level=KodiLogLevel.ERROR)
-            if not self._kodi_adapter.get_err_not_inform:
-                self._kodi_adapter.notification(message_id=_HomeAssistantWeatherPluginStrings.HOMEASSISTANT_BAD_ADDRESS)
+            self._notify(_HomeAssistantWeatherPluginStrings.HOMEASSISTANT_BAD_ADDRESS)
         elif not self._kodi_adapter.required_settings_done():
-            if not self._kodi_adapter.get_err_not_inform:
-                self._kodi_adapter.notification(message_id=_HomeAssistantWeatherPluginStrings.SETTINGS_REQUIRED)
+            self._notify(_HomeAssistantWeatherPluginStrings.SETTINGS_REQUIRED)
             self._kodi_adapter.log("Settings for Home Assistant Weather not yet provided. Plugin will not work.")
         else:
-            self.apply_forecast()
+            try:
+                self.apply_forecast()
+            except Exception:
+                # Something we didn't foresee. Log everything needed for a bug report, keep the last
+                # good weather on screen, and don't let Kodi show its script error dialog.
+                self._kodi_adapter.log(
+                    message="Unexpected problem while updating the weather, please report it with this log:\n"
+                            + traceback.format_exc(),
+                    level=KodiLogLevel.ERROR
+                )
+                self._fall_back_to_last_forecast()
         self._kodi_adapter.log("Home Assistant Weather init finished.")
 
     def _get_forecast_handling_errors(self) \
@@ -43,8 +56,7 @@ class KodiHomeAssistantWeatherPlugin:
                 level=KodiLogLevel.ERROR
             )
             message, args = self._message_for_error(e)
-            if not self._kodi_adapter.get_err_not_inform:
-                self._kodi_adapter.notification(message, *args)
+            self._notify(message, *args)
             return None, None
         # The sun entity only adds sunrise/sunset and day/night icons - weather without it is still weather
         sun_info = None
@@ -83,7 +95,7 @@ class KodiHomeAssistantWeatherPlugin:
         forecast, sun_info = self._get_forecast_handling_errors()
         if forecast is None:
             self._kodi_adapter.log(message="No forecasts were found.", level=KodiLogLevel.WARNING)
-            self._kodi_adapter.clear_weather_properties()
+            self._fall_back_to_last_forecast()
             return
         kodi_forecast = ForecastConverter.translate_ha_forecast_to_kodi_forecast(
             ha_forecast=forecast,
@@ -92,4 +104,14 @@ class KodiHomeAssistantWeatherPlugin:
         if self._kodi_adapter.override_location:
             kodi_forecast.General.location = self._kodi_adapter.override_location
         self._kodi_adapter.set_weather_properties(forecast=kodi_forecast, remove_seconds=self._kodi_adapter.remove_seconds)
+        self._kodi_adapter.remember_forecast()
+        self._kodi_adapter.problem_solved()
         self._kodi_adapter.log(message="Weather updated successfully.", level=KodiLogLevel.INFO)
+
+    def _notify(self, message_id: int, *args) -> None:
+        if not self._kodi_adapter.get_err_not_inform:
+            self._kodi_adapter.notify_problem(message_id, *args)
+
+    def _fall_back_to_last_forecast(self) -> None:
+        if not self._kodi_adapter.restore_last_forecast(max_age_seconds=self.LAST_FORECAST_MAX_AGE):
+            self._kodi_adapter.clear_weather_properties()
