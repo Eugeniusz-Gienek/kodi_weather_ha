@@ -8,6 +8,7 @@ Two ways, both without extra dependencies:
 Every candidate is then checked for really being HA before it's offered.
 """
 import random
+import select
 import socket
 import urllib.parse
 import struct
@@ -18,6 +19,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from ._doctor import Finding, is_home_assistant
 from ._input import clean_server_url
+from ._login import local_ip_towards
 
 SERVICE = "_home-assistant._tcp.local"
 MDNS_ADDRESS = ("224.0.0.251", 5353)
@@ -146,24 +148,66 @@ def parse_response(packet: bytes, sender: str = "") -> List[Announcement]:
     return list(instances.values())
 
 
-def query_mdns(timeout: float = 2.0, target: Tuple[str, int] = MDNS_ADDRESS) -> List[Announcement]:
-    """Asks the network once and collects answers for `timeout` seconds. Never raises."""
-    found: Dict[str, Announcement] = {}
+def _ipv4_interfaces() -> List[str]:
+    """IPv4 addresses of this machine's network interfaces. With a VPN or Docker around, the
+    default route can point away from the home network, so the question goes out on all of them."""
+    addresses = set()
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-            sock.settimeout(0.2)
-            sock.sendto(build_query(), target)
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
+        import fcntl                                    # Linux (LibreELEC, Android, ...)
+        for _, name in socket.if_nameindex():
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))  # SIOCGIFADDR
+                addresses.add(socket.inet_ntoa(packed[20:24]))
+            except OSError:
+                continue
+    except (ImportError, AttributeError, OSError):
+        pass
+    for probe in ("224.0.0.251", "192.168.0.1", "10.0.0.1"):      # whatever the routing table picks
+        address = local_ip_towards(probe)
+        if address and ":" not in address:
+            addresses.add(address)
+    return sorted(a for a in addresses if not a.startswith("127."))
+
+
+def query_mdns(timeout: float = 2.0, target: Tuple[str, int] = MDNS_ADDRESS,
+               trace: Optional[List[str]] = None) -> List[Announcement]:
+    """Asks the network once (on every interface) and collects answers for `timeout` seconds.
+    Never raises. `trace` collects what happened, for troubleshooting."""
+    trace = trace if trace is not None else []
+    found: Dict[str, Announcement] = {}
+    multicast = target[0].startswith("224.")
+    sockets = []
+    try:
+        for address in (_ipv4_interfaces() if multicast else []) or [None]:
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sockets.append(sock)
+                sock.setblocking(False)
+                if address:
+                    sock.bind((address, 0))
+                    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(address))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+                sock.sendto(build_query(), target)
+                trace.append("asked on %s" % (address or "default interface"))
+            except OSError as e:
+                trace.append("couldn't ask on %s: %s" % (address or "default interface", e))
+        deadline = time.monotonic() + timeout
+        while sockets and time.monotonic() < deadline:
+            readable, _, _ = select.select(sockets, [], [], max(0.0, min(0.2, deadline - time.monotonic())))
+            for sock in readable:
                 try:
                     packet, (sender, _) = sock.recvfrom(9000)
-                except socket.timeout:
+                except OSError:
                     continue
-                for announcement in parse_response(packet, sender):
+                announcements = parse_response(packet, sender)
+                trace.append("answer from %s (%d bytes): %s" % (
+                    sender, len(packet), ", ".join(a.instance for a in announcements) or "not Home Assistant"))
+                for announcement in announcements:
                     found.setdefault(announcement.uuid or announcement.instance.lower(), announcement)
-    except OSError:
-        pass    # no network, no multicast route... the usual addresses are still tried
+    finally:
+        for sock in sockets:
+            sock.close()
     return list(found.values())
 
 
@@ -179,10 +223,12 @@ def _endpoints(url: str) -> set:
 
 def find_home_assistants(extra_candidates: Iterable[str] = (), mdns_timeout: float = 2.0,
                          check_ssl: bool = True, use_mdns: bool = True,
-                         usual: Iterable[str] = USUAL_ADDRESSES) -> List[FoundHomeAssistant]:
+                         usual: Iterable[str] = USUAL_ADDRESSES,
+                         trace: Optional[List[str]] = None) -> List[FoundHomeAssistant]:
     """Everything on the network that really is Home Assistant, one entry per instance.
     extra_candidates: addresses worth trying too, e.g. what's in the settings right now."""
-    announcements = query_mdns(mdns_timeout) if use_mdns else []
+    trace = trace if trace is not None else []
+    announcements = query_mdns(mdns_timeout, trace=trace) if use_mdns else []
     groups: List[Tuple[Optional[Announcement], List[str]]] = [(a, a.candidate_urls()) for a in announcements]
     for raw in list(extra_candidates) + list(usual):
         url = clean_server_url(raw)
@@ -195,6 +241,7 @@ def find_home_assistants(extra_candidates: Iterable[str] = (), mdns_timeout: flo
         announcement, urls = group
         for url in urls:
             finding = is_home_assistant(url, check_ssl)
+            trace.append("tried %s: %s" % (url, finding))
             if finding in (Finding.OK, Finding.NOT_ONBOARDED):
                 props = announcement.properties if announcement else {}
                 return FoundHomeAssistant(url=url, name=props.get("location_name", ""), uuid=props.get("uuid", ""),

@@ -1,6 +1,6 @@
 """Try the setup engine against a REAL Home Assistant, no Kodi needed. Run from the repo root:
 
-    python3 test/manual_check.py discover
+    python3 test/manual_check.py discover [--debug]
     python3 test/manual_check.py doctor  http://192.168.1.10:8123 [entity_id]   (token from $HA_TOKEN)
     python3 test/manual_check.py login   http://192.168.1.10:8123 [--port 8099]
 
@@ -20,9 +20,12 @@ from lib.homeassistant import (  # noqa: E402
 )
 
 
-def discover():
+def discover(debug=False):
     print("Looking for Home Assistant on the network (a few seconds)...")
-    found = find_home_assistants()
+    trace = []
+    found = find_home_assistants(trace=trace)
+    if debug:
+        print("\n".join("  . " + line for line in trace))
     for f in found:
         print("  %-35s name=%r version=%s uuid=%s %s" % (f.url, f.name, f.version, f.uuid or "-",
                                                          "(not set up yet)" if f.finding != "ok" else ""))
@@ -61,7 +64,7 @@ def login(url, port=0):
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["discover"]:
-        discover()
+        discover(debug="--debug" in args)
     elif args[:1] == ["doctor"] and len(args) >= 2:
         doctor(*args[1:3])
     elif args[:1] == ["login"] and len(args) >= 2:
