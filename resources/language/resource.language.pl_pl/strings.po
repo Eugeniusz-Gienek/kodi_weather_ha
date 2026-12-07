@@ -78,8 +78,8 @@ msgid "Something answered at that address, but it isn't Home Assistant."
 msgstr "Pod tym adresem odpowiada coś, co nie jest Home Assistantem."
 
 msgctxt "#30023"
-msgid "Certificate problem. If Home Assistant uses its own certificate, turn off certificate checking."
-msgstr "Problem z certyfikatem. Jeśli Home Assistant używa własnego certyfikatu, wyłącz sprawdzanie certyfikatu."
+msgid "Certificate problem. Press \"Set up / fix weather\" in the add-on settings, it can trust Home Assistant's own certificate."
+msgstr "Problem z certyfikatem. Naciśnij \"Skonfiguruj / napraw pogodę\" w ustawieniach dodatku, może on zaufać własnemu certyfikatowi Home Assistanta."
 
 msgctxt "#30024"
 msgid "The Home Assistant address in the settings looks wrong."
@@ -158,8 +158,8 @@ msgid "Optional - only used for sunrise, sunset and night icons."
 msgstr "Opcjonalne - tylko do wschodu i zachodu słońca oraz nocnych ikon."
 
 msgctxt "#30346"
-msgid "Turn off only if Home Assistant uses its own certificate."
-msgstr "Wyłącz tylko, jeśli Home Assistant używa własnego certyfikatu."
+msgid "Leave it on. If Home Assistant uses its own certificate, the setup button can trust exactly that one."
+msgstr "Zostaw włączone. Jeśli Home Assistant używa własnego certyfikatu, przycisk konfiguracji może zaufać dokładnie temu jednemu."
 
 msgctxt "#30347"
 msgid "No pop-ups about problems. They are still written to the log."

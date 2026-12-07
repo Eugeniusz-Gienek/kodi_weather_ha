@@ -78,7 +78,7 @@ msgid "Something answered at that address, but it isn't Home Assistant."
 msgstr ""
 
 msgctxt "#30023"
-msgid "Certificate problem. If Home Assistant uses its own certificate, turn off certificate checking."
+msgid "Certificate problem. Press \"Set up / fix weather\" in the add-on settings, it can trust Home Assistant's own certificate."
 msgstr ""
 
 msgctxt "#30024"
@@ -158,7 +158,7 @@ msgid "Optional - only used for sunrise, sunset and night icons."
 msgstr ""
 
 msgctxt "#30346"
-msgid "Turn off only if Home Assistant uses its own certificate."
+msgid "Leave it on. If Home Assistant uses its own certificate, the setup button can trust exactly that one."
 msgstr ""
 
 msgctxt "#30347"
