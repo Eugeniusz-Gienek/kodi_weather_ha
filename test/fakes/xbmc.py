@@ -19,7 +19,7 @@ def reset():
     del BUILTINS[:]
     del WAITS[:]
     STATE.clear()
-    STATE.update({"playing_video": False})
+    STATE.update({"playing_video": False, "conditions": set(), "abort_after": None})
     CORE_SETTINGS.clear()
     CORE_SETTINGS.update({"weather.addon": "weather.ha"})
     del SETTING_CHANGES[:]
@@ -42,7 +42,7 @@ def executebuiltin(function, wait=False):
 
 
 def getCondVisibility(condition):
-    return False
+    return condition in STATE["conditions"]     # tests list the ones that are true right now
 
 
 CORE_SETTINGS = {}
@@ -80,12 +80,21 @@ class Player:
 
 
 class Monitor:
+    def __init__(self):
+        pass
+
     def abortRequested(self):
-        return False
+        return STATE["abort_after"] is not None and STATE["abort_after"] <= 0
 
     def waitForAbort(self, timeout=None):
         WAITS.append(timeout)   # recorded instead of slept, so tests stay fast
+        if STATE["abort_after"] is not None:
+            STATE["abort_after"] -= 1       # Kodi closes after this many waits
+            return STATE["abort_after"] < 0
         return False
+
+    def onSettingsChanged(self):
+        pass
 
 
 reset()

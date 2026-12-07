@@ -221,6 +221,11 @@ def _endpoints(url: str) -> set:
         return set()
 
 
+def same_place(url_a: str, url_b: str) -> bool:
+    """Both addresses lead to the same box and port (e.g. homeassistant.local and its IP)."""
+    return url_a == url_b or bool(_endpoints(url_a) & _endpoints(url_b))
+
+
 def find_home_assistants(extra_candidates: Iterable[str] = (), mdns_timeout: float = 2.0,
                          check_ssl: bool = True, use_mdns: bool = True,
                          usual: Iterable[str] = USUAL_ADDRESSES,
@@ -279,8 +284,7 @@ def find_by_uuid(uuid: str, check_ssl=True, mdns_timeout: float = 2.0) -> Option
 def uuid_for(url: str, check_ssl=True, mdns_timeout: float = 2.0) -> str:
     """Which HA (uuid) answers at this address - learned from its own announcement, '' if unknown
     (e.g. HA in Docker without host networking doesn't announce itself)."""
-    wanted = _endpoints(url)
     for found in find_home_assistants((), mdns_timeout=mdns_timeout, check_ssl=check_ssl, usual=()):
-        if found.uuid and (found.url == url or (wanted and _endpoints(found.url) & wanted)):
+        if found.uuid and same_place(found.url, url):
             return found.uuid
     return ""

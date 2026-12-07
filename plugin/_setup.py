@@ -155,6 +155,19 @@ class SetupWizard:
         finally:
             self.kodi.setup_finished()
 
+    def fix(self) -> bool:
+        """Opened by the service's question: straight to the repair, no "what to change" menu."""
+        xbmc.executebuiltin("Dialog.Close(addonsettings,true)")
+        self.kodi.setup_started()
+        try:
+            result = self.check()
+            if result.ok:                   # it got better by itself in the meantime
+                self.finish(result)
+                return True
+            return self.repair(result)
+        finally:
+            self.kodi.setup_finished()
+
     def repair(self, result: Diagnosis) -> bool:
         previous = None
         for _ in range(self.MAX_ROUNDS):
@@ -436,5 +449,6 @@ class SetupWizard:
         return chosen.entity_id
 
 
-def run_setup() -> bool:
-    return SetupWizard().run()
+def run_setup(fix: bool = False) -> bool:
+    wizard = SetupWizard()
+    return wizard.fix() if fix else wizard.run()

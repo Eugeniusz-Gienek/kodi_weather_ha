@@ -7,8 +7,9 @@ if __name__ == '__main__':
     try:
         if len(sys.argv) > 1 and sys.argv[1] == "setup":
             # the "Set up / fix weather" button: RunScript(weather.ha,setup)
+            # the service's "Fix it" answer:      RunScript(weather.ha,setup,fix)
             from plugin._setup import run_setup
-            run_setup()
+            run_setup(fix=sys.argv[2:3] == ["fix"])
         else:
             # Kodi asking for the weather (argv[1] is the location number)
             from plugin import KodiHomeAssistantWeatherPlugin

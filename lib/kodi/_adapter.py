@@ -127,6 +127,10 @@ class KodiWeatherPluginAdapter:
             self._set_weather_provider("")
         return self._set_weather_provider(self.addon_id)
 
+    def refresh_weather_if_ours(self) -> bool:
+        """After a quiet fix: fetch the weather now - but only if Kodi uses this add-on for it."""
+        return self.weather_provider == self.addon_id and self.become_weather_provider_and_refresh()
+
     # -- which Kodi is this? -------------------------------------------------------------------
     _INSTALLATION_FILE = "installation.json"
 
@@ -283,6 +287,63 @@ class KodiWeatherPluginAdapter:
 
     def problem_solved(self) -> None:
         xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).clearProperty(self._PROBLEM_PROPERTY)
+
+    # -- the background service and the weather updates ---------------------------------------
+    _SERVICE_PROPERTY = "weather.ha.service_alive"
+    _SERVICE_MAX_SILENCE = 10 * 60          # it says so every few seconds; a dead one is noticed by this
+    _UPDATE_PROBLEM_PROPERTY = "weather.ha.update_problem"
+
+    def service_alive(self) -> None:
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).setProperty(self._SERVICE_PROPERTY, str(time.time()))
+
+    def service_stopped(self) -> None:
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).clearProperty(self._SERVICE_PROPERTY)
+
+    @property
+    def service_running(self) -> bool:
+        try:
+            said = float(xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).getProperty(self._SERVICE_PROPERTY))
+        except ValueError:
+            return False
+        return 0 <= time.time() - said < self._SERVICE_MAX_SILENCE
+
+    def record_update_problem(self) -> None:
+        """A weather update failed: the service takes a look (and decides if and when to say something)."""
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).setProperty(self._UPDATE_PROBLEM_PROPERTY, str(time.time()))
+
+    @property
+    def last_update_problem(self) -> float:
+        try:
+            return float(xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).getProperty(self._UPDATE_PROBLEM_PROPERTY))
+        except ValueError:
+            return 0.0
+
+    @staticmethod
+    def kodi_is_idle(idle_seconds: int = 10) -> bool:
+        """Nobody is watching or doing anything: the home screen, no playback, no dialog, no screensaver,
+        and the remote untouched for a few seconds. The only good moment for a question."""
+        visible = xbmc.getCondVisibility
+        return (visible("Window.IsActive(home)") and visible("System.IdleTime(%d)" % idle_seconds)
+                and not visible("Player.HasMedia") and not visible("System.ScreenSaverActive")
+                and not visible("System.HasActiveModalDialog"))
+
+    def load_state(self, name: str) -> dict:
+        """Small things to remember across Kodi starts, in the add-on's data folder."""
+        try:
+            with open(self._profile_path(name), encoding="utf-8") as f:
+                state = json.load(f)
+            return state if isinstance(state, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self, name: str, state: dict) -> None:
+        try:
+            path = self._profile_path(name)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            os.replace(path + ".tmp", path)
+        except (OSError, TypeError, ValueError) as e:
+            self.log(message="Could not save %s: %s" % (name, e), level=KodiLogLevel.WARNING)
 
     def clear_weather_properties(self) -> None:
         for property_set in _KodiWeatherProperties.all():

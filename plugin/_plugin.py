@@ -109,7 +109,10 @@ class KodiHomeAssistantWeatherPlugin:
         self._kodi_adapter.log(message="Weather updated successfully.", level=KodiLogLevel.INFO)
 
     def _notify(self, message_id: int, *args) -> None:
-        if not self._kodi_adapter.get_err_not_inform:
+        if self._kodi_adapter.service_running:
+            # the service takes a look: it fixes what it can quietly, and picks a good moment for the rest
+            self._kodi_adapter.record_update_problem()
+        elif not self._kodi_adapter.get_err_not_inform:
             self._kodi_adapter.notify_problem(message_id, *args)
 
     def _fall_back_to_last_forecast(self) -> None:

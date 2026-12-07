@@ -368,3 +368,63 @@ msgstr "Odcisk: %s"
 msgctxt "#30360"
 msgid "Trust it"
 msgstr "Ufaj"
+
+msgctxt "#30361"
+msgid "Weather from Home Assistant isn't set up yet. Set it up now?"
+msgstr "Pogoda z Home Assistanta nie jest jeszcze skonfigurowana. Skonfigurować teraz?"
+
+msgctxt "#30362"
+msgid "Set it up"
+msgstr "Skonfiguruj"
+
+msgctxt "#30363"
+msgid "Not now"
+msgstr "Nie teraz"
+
+msgctxt "#30364"
+msgid "Fix it"
+msgstr "Napraw"
+
+msgctxt "#30365"
+msgid "Kodi isn't logged in to Home Assistant. Log in now?"
+msgstr "Kodi nie jest zalogowany do Home Assistanta. Zalogować teraz?"
+
+msgctxt "#30366"
+msgid "Home Assistant doesn't accept Kodi's login any more. Log in again now?"
+msgstr "Home Assistant nie przyjmuje już logowania Kodi. Zalogować ponownie?"
+
+msgctxt "#30367"
+msgid "Home Assistant's certificate has changed. Have a look now?"
+msgstr "Certyfikat Home Assistanta się zmienił. Sprawdzić teraz?"
+
+msgctxt "#30368"
+msgid "Kodi can't check Home Assistant's certificate any more. Fix it now?"
+msgstr "Kodi nie może już sprawdzić certyfikatu Home Assistanta. Naprawić teraz?"
+
+msgctxt "#30369"
+msgid "Home Assistant doesn't answer at its usual address any more, but Kodi found Home Assistant on your network. Use it?"
+msgstr "Home Assistant nie odpowiada już pod swoim zwykłym adresem, ale Kodi znalazł Home Assistanta w Twojej sieci. Użyć go?"
+
+msgctxt "#30370"
+msgid "The Home Assistant address in the settings looks wrong. Fix it now?"
+msgstr "Adres Home Assistanta w ustawieniach wygląda na błędny. Naprawić teraz?"
+
+msgctxt "#30371"
+msgid "The weather Kodi used is gone from Home Assistant. Pick another one now?"
+msgstr "Pogody, której używał Kodi, nie ma już w Home Assistancie. Wybrać inną?"
+
+msgctxt "#30372"
+msgid "The weather in Home Assistant hasn't worked for a few hours, but there is another one. Switch now?"
+msgstr "Pogoda w Home Assistancie nie działa od kilku godzin, ale jest inna. Przełączyć teraz?"
+
+msgctxt "#30373"
+msgid "The weather in Home Assistant isn't working at the moment."
+msgstr "Pogoda w Home Assistancie w tej chwili nie działa."
+
+msgctxt "#30374"
+msgid "Home Assistant needs to be set up again in a browser."
+msgstr "Home Assistanta trzeba ponownie skonfigurować w przeglądarce."
+
+msgctxt "#30375"
+msgid "Home Assistant has no weather. Add a weather integration there, e.g. Met.no."
+msgstr "Home Assistant nie ma żadnej pogody. Dodaj tam integrację pogodową, np. Met.no."
