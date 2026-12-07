@@ -6,6 +6,6 @@ from ._forecast import (
     HomeAssistantWeatherCondition, HomeAssistantForecastMeta
 )
 from ._sun import HomeAssistantSunInfo
-from ._doctor import diagnose, list_weather_entities, is_home_assistant, Diagnosis, Finding, WeatherEntity
+from ._doctor import diagnose, list_weather_entities, is_home_assistant, probe, Diagnosis, Finding, WeatherEntity
 from ._login import PhoneLogin, LoginOutcome, LoginError, unique_token_name, local_ip_towards
 from ._discovery import find_home_assistants, query_mdns, FoundHomeAssistant, Announcement

@@ -101,3 +101,25 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
             return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.LOCATION_TITLE)
         else:
             return ""
+
+    # -- writing settings (the setup wizard) -------------------------------------------------------
+    DEFAULT_LOCATION_TITLE = "Home Assistant"
+
+    @property
+    def location_title(self) -> str:
+        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.LOCATION_TITLE) or ""
+
+    def set_location_title(self, value: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.LOCATION_TITLE, value)
+
+    def set_home_assistant_url(self, value: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SERVER, value)
+
+    def set_home_assistant_token(self, value: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_TOKEN, value)
+
+    def set_home_assistant_entity_forecast(self, value: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_WEATHER_FORECAST_ENTITY_ID, value)
+
+    def set_check_ssl(self, value: bool) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.CHECK_SSL, value)

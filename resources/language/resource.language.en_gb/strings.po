@@ -300,3 +300,7 @@ msgstr ""
 msgctxt "#30333"
 msgid "Continue to Home Assistant"
 msgstr ""
+
+msgctxt "#30334"
+msgid "Type the address myself"
+msgstr ""

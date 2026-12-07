@@ -71,6 +71,37 @@ class KodiWeatherPluginAdapter:
         except TypeError:
             return self._kodi_addon.getSetting(id=setting.setting_id)
 
+    def _set_setting(self, setting: KodiPluginSetting, value: _Setting_Type) -> None:
+        addon_id = setting.setting_id
+        try:
+            if setting.setting_type == bool:
+                self._kodi_addon.setSettingBool(id=addon_id, value=bool(value))
+            elif setting.setting_type == int:
+                self._kodi_addon.setSettingInt(id=addon_id, value=int(value))
+            elif setting.setting_type == float:
+                self._kodi_addon.setSettingNumber(id=addon_id, value=float(value))
+            else:
+                self._kodi_addon.setSettingString(id=addon_id, value=str(value))
+        except (TypeError, AttributeError):
+            self._kodi_addon.setSetting(id=addon_id, value=str(value).lower() if isinstance(value, bool) else str(value))
+
+    def localized(self, string_id: int, *args) -> str:
+        text = self._get_localized_string(string_id=int(string_id))
+        if args:
+            try:
+                text = text % args
+            except (TypeError, ValueError):
+                pass
+        return text
+
+    @property
+    def addon_name(self) -> str:
+        return self._kodi_addon.getAddonInfo(id=_KodiMagicValues.ADDON_INFO_NAME_ID)
+
+    @property
+    def profile_folder(self) -> str:
+        return os.path.dirname(self._profile_path("x"))
+
     def log(self, message: str, level: KodiLogLevel = KodiLogLevel.DEBUG):
         # problems always go to the log - otherwise a user's log never shows what went wrong
         if self._allow_logging or level in (KodiLogLevel.WARNING, KodiLogLevel.ERROR, KodiLogLevel.CRITICAL):

@@ -31,7 +31,7 @@ class Result:
         return any(text in msg for _, msg in self.log)
 
 
-def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv=("1",), **settings):
+def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv=("1",), before_run=None, **settings):
     """keep_profile: the add-on's data folder survives (like on a real device).
     same_session: Kodi wasn't restarted since the last run, so window properties are still there."""
     profile = xbmcaddon.INFO.get("profile")
@@ -44,6 +44,8 @@ def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv
     if same_session:
         xbmcgui.WINDOWS.update(windows)
     xbmc.STATE["playing_video"] = playing_video
+    if before_run:
+        before_run()        # e.g. queue the answers of a scripted user
     sys.argv = [os.path.join(REPO, "default.py")] + list(argv)
     error = None
     try:

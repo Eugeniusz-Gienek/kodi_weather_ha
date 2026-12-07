@@ -1,0 +1,232 @@
+"""The 'Set up / fix weather' wizard, clicked through by a scripted user against the fake HA.
+For the phone login a thread plays the phone: it reads the address off the QR screen and opens it."""
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import requests
+
+from _bench import run_plugin  # sets up the fake Kodi modules, keep it first
+import xbmc
+import xbmcaddon
+import xbmcgui
+from fake_ha import FakeHA, weather_state
+from lib.homeassistant import find_home_assistants as real_find
+
+NETWORK = []        # addresses where the fake network "has" a Home Assistant
+
+
+def fake_find(extra, check_ssl=True):
+    return real_find(list(extra), check_ssl=check_ssl, use_mdns=False, usual=list(NETWORK))
+
+
+def phone_scans_the_code(window):
+    """What the user's phone does: open the address shown under the QR code."""
+    url = next(c.label for c in window.controls if isinstance(c, xbmcgui.ControlLabel) and c.label.startswith("http"))
+    requests.get(url, timeout=30)
+
+
+def presses_back(window):
+    window.onAction(xbmcgui.Action(92))
+
+
+class SetupTestCase(unittest.TestCase):
+    def setUp(self):
+        self.ha = FakeHA().start()
+        NETWORK[:] = [self.ha.url]
+        patcher = mock.patch("plugin._setup.find_home_assistants", fake_find)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.ha.stop()
+
+    def start(self, answers=(), modal=None, **settings):
+        xbmc.reset()
+        xbmcgui.reset()
+        xbmcaddon.reset(**settings)
+        xbmcgui.ANSWERS.extend(answers)
+        if modal:
+            xbmcgui.MODAL_HOOK.append(modal)
+
+    def run_wizard(self, answers=(), modal=None, **settings):
+        self.start(answers, modal, **settings)
+        from plugin._setup import SetupWizard
+        done = SetupWizard().run()
+        self.assertEqual(list(xbmcgui.ANSWERS), [], "the wizard didn't ask everything the test expected")
+        return done
+
+    def asked(self, method=None):
+        return [a for a in xbmcgui.ASKED if method is None or a[0] == method]
+
+    @property
+    def settings(self):
+        return xbmcaddon.SETTINGS
+
+    def assertWorks(self):
+        """After the wizard the normal weather update must work with what it saved."""
+        result = run_plugin(keep_profile=True, **dict(self.settings))
+        self.assertIsNone(result.error, result.error)
+        self.assertEqual(result.props.get("Current.Temperature"), "3°C")
+
+
+class TestFreshSetup(SetupTestCase):
+    def test_from_nothing_to_weather_with_one_phone_login(self):
+        done = self.run_wizard(answers=[("select", 0)], modal=phone_scans_the_code)
+        self.assertTrue(done)
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+        self.assertIn(self.settings["ha_key"], self.ha.extra_tokens)
+        self.assertEqual(self.ha.created_tokens[0][0].split(" · ")[1], "Kitchen")   # device name in token name
+        self.assertEqual(self.settings["loc_title"], "Home")             # HA's own name for the place
+        self.assertIn("Weather.Refresh", xbmc.BUILTINS)
+        self.assertIn("Dialog.Close(addonsettings,true)", xbmc.BUILTINS)
+        self.assertEqual(xbmcgui.NOTIFICATIONS, ["addon#30327"])
+        self.assertEqual([a[1] for a in self.asked()], ["addon#30306"])  # ONE question: how to log in
+        self.assertWorks()
+
+    def test_through_the_settings_button_entry_point(self):
+        result = run_plugin(argv=("setup",), before_run=lambda: (
+            xbmcgui.ANSWERS.extend([("select", 0)]), xbmcgui.MODAL_HOOK.append(phone_scans_the_code)))
+        self.assertIsNone(result.error, result.error)
+        self.assertIn(xbmcaddon.SETTINGS["ha_key"], self.ha.extra_tokens)
+
+    def test_several_home_assistants_asks_which(self):
+        with FakeHA() as other:
+            NETWORK[:] = [self.ha.url, other.url]
+            self.run_wizard(answers=[("select", 1), ("select", 0)], modal=phone_scans_the_code)
+            self.assertEqual(self.asked()[0][1], "addon#30304")
+            self.assertEqual(self.settings["ha_server"], other.url)
+            self.assertEqual(len(other.created_tokens), 1)
+
+    def test_nothing_found_so_the_address_is_typed(self):
+        NETWORK[:] = []
+        typed = self.ha.url.replace("http://", "")
+        self.run_wizard(answers=[("input", typed), ("select", 0)], modal=phone_scans_the_code)
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+
+    def test_wrong_address_then_right_one(self):
+        NETWORK[:] = []
+        self.run_wizard(answers=[("input", "http://127.0.0.1:1"), ("input", self.ha.url), ("select", 0)],
+                        modal=phone_scans_the_code)
+        self.assertIn(("ok", "addon#30021"), self.asked())        # "can't reach" between the two tries
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+
+    def test_typed_token(self):
+        self.run_wizard(answers=[("select", 1), ("input", "  Bearer %s\n" % self.ha.token)])
+        self.assertEqual(self.settings["ha_key"], self.ha.token)
+        self.assertWorks()
+
+    def test_token_from_a_file(self):
+        path = os.path.join(tempfile.mkdtemp(), "token.txt")
+        with open(path, "w") as f:
+            f.write("\n  %s  \n" % self.ha.token)
+        self.run_wizard(answers=[("select", 2), ("browseSingle", path)])
+        self.assertEqual(self.settings["ha_key"], self.ha.token)
+
+    def test_empty_token_file_says_so_and_asks_again(self):
+        path = os.path.join(tempfile.mkdtemp(), "empty.txt")
+        open(path, "w").close()
+        self.run_wizard(answers=[("select", 2), ("browseSingle", path), ("select", -1)])
+        self.assertIn(("ok", "addon#30328"), self.asked())
+
+
+class TestRepairs(SetupTestCase):
+    def configured(self, **overrides):
+        settings = {"ha_server": self.ha.url, "ha_key": self.ha.token}
+        settings.update(overrides)
+        return settings
+
+    def test_everything_works_and_nothing_to_change(self):
+        self.assertTrue(self.run_wizard(answers=[("select", -1)], **self.configured()))
+        self.assertEqual(self.asked()[0][1], "addon#30317")
+        self.assertNotIn("Weather.Refresh", xbmc.BUILTINS)
+
+    def test_renamed_entity_with_no_real_choice_is_fixed_silently(self):
+        self.run_wizard(**self.configured(ha_weather_forecast_entity_id="weather.old_name"))
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
+        self.assertEqual(self.asked(), [])
+        self.assertWorks()
+
+    def test_renamed_entity_with_a_real_choice_asks(self):
+        other = weather_state("sunny")
+        other["attributes"]["friendly_name"] = "Balcony"
+        self.ha.entities["weather.balcony"] = other
+        self.run_wizard(answers=[("select", 0)], **self.configured(ha_weather_forecast_entity_id="weather.gone"))
+        self.assertEqual(self.asked()[0][2], ["Balcony", "Forecast Home"])
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.balcony")
+
+    def test_another_weather_source_on_request(self):
+        other = weather_state("sunny")
+        other["attributes"]["friendly_name"] = "Balcony"
+        self.ha.entities["weather.balcony"] = other
+        self.run_wizard(answers=[("select", 1), ("select", 0)], **self.configured())
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.balcony")
+
+    def test_token_deleted_in_ha_means_log_in_again(self):
+        self.run_wizard(answers=[("select", 0)], modal=phone_scans_the_code, **self.configured(ha_key="eyJ.deleted.token"))
+        self.assertIn(self.settings["ha_key"], self.ha.extra_tokens)
+
+    def test_wrong_typed_token_is_reported_then_user_gives_up(self):
+        done = self.run_wizard(answers=[("select", 1), ("input", "eyJ.still.wrong"), ("select", -1)],
+                               **self.configured(ha_key="eyJ.deleted.token"))
+        self.assertFalse(done)
+        self.assertIn(("ok", "addon#30323"), self.asked())
+
+    def test_back_on_the_qr_screen_goes_back_to_the_choice(self):
+        done = self.run_wizard(answers=[("select", 0), ("select", -1)], modal=presses_back,
+                               **self.configured(ha_key=""))
+        self.assertFalse(done)
+        self.assertEqual(self.ha.created_tokens, [])
+
+    def test_log_in_again_on_request(self):
+        self.run_wizard(answers=[("select", 2), ("select", 0)], modal=phone_scans_the_code, **self.configured())
+        self.assertIn(self.settings["ha_key"], self.ha.extra_tokens)
+
+    def test_weather_down_right_now_but_user_keeps_it(self):
+        self.ha.entities["weather.forecast_home"]["state"] = "unavailable"
+        self.assertTrue(self.run_wizard(answers=[("select", 0)], **self.configured()))
+        self.assertIn("not working right now", "".join(self.asked()[0][2]).replace("addon#30315", "not working right now"))
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
+
+    def test_ha_refuses_the_phone_login(self):
+        self.ha.raw["/auth/token"] = (400, {"error": "invalid_grant"}, "application/json")
+        done = self.run_wizard(answers=[("select", 0), ("select", -1)], modal=phone_scans_the_code,
+                               **self.configured(ha_key=""))
+        self.assertFalse(done)
+        self.assertIn(("ok", "addon#30323"), self.asked())
+
+    def test_home_assistant_without_weather(self):
+        del self.ha.entities["weather.forecast_home"]
+        self.assertFalse(self.run_wizard(**self.configured()))
+        self.assertEqual(self.asked(), [("ok", "addon#30316")])
+
+    def test_home_assistant_not_set_up_yet(self):
+        self.ha.onboarded = False
+        self.assertFalse(self.run_wizard(**self.configured()))
+        self.assertEqual(self.asked(), [("ok", "addon#30322")])
+
+    def test_custom_location_title_is_kept(self):
+        self.run_wizard(**self.configured(ha_weather_forecast_entity_id="weather.x", loc_title="Kitchen window"))
+        self.assertEqual(self.settings["loc_title"], "Kitchen window")
+
+
+class TestCertificates(unittest.TestCase):
+    def test_http_typed_https_spoken_and_own_certificate(self):
+        with FakeHA(tls=True) as ha:
+            NETWORK[:] = []
+            xbmc.reset()
+            xbmcgui.reset()
+            xbmcaddon.reset(ha_server=ha.url.replace("https://", "http://"), ha_key=ha.token)
+            xbmcgui.ANSWERS.extend([("yesno", True)])
+            from plugin._setup import SetupWizard
+            with mock.patch("plugin._setup.find_home_assistants", fake_find):
+                self.assertTrue(SetupWizard().run())
+            self.assertEqual(xbmcaddon.SETTINGS["ha_server"], ha.url)          # switched to https by itself
+            self.assertEqual(xbmcaddon.SETTINGS["ha_check_ssl"], "false")      # after the user said yes
+            self.assertEqual(xbmcgui.ASKED, [("yesno", "addon#30321")])
+
+
+if __name__ == "__main__":
+    unittest.main()

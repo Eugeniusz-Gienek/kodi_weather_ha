@@ -42,6 +42,14 @@ def getCondVisibility(condition):
     return False
 
 
+def getIPAddress():
+    return STATE.get("ip", "127.0.0.1")
+
+
+def getInfoLabel(label):
+    return {"System.FriendlyName": "Kitchen"}.get(label, "")
+
+
 class Player:
     def isPlayingVideo(self):
         return STATE["playing_video"]

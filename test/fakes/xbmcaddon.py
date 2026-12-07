@@ -56,6 +56,12 @@ class Addon:
     def setSettingString(self, id, value):
         SETTINGS[id] = str(value)
 
+    def setSettingBool(self, id, value):
+        SETTINGS[id] = "true" if value else "false"
+
+    def setSettingInt(self, id, value):
+        SETTINGS[id] = str(int(value))
+
     def getLocalizedString(self, id):
         return "addon#%d" % id if 30000 <= id < 31000 else ""
 

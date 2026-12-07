@@ -300,3 +300,7 @@ msgstr "Ten link jest nieaktualny. Zeskanuj kod, który Kodi pokazuje teraz."
 msgctxt "#30333"
 msgid "Continue to Home Assistant"
 msgstr "Przejdź do Home Assistanta"
+
+msgctxt "#30334"
+msgid "Type the address myself"
+msgstr "Wpiszę adres sam"
