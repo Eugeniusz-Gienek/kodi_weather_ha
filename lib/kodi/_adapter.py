@@ -203,8 +203,29 @@ class KodiWeatherPluginAdapter:
     # -- telling the user about problems, without nagging -----------------------------------------
     _PROBLEM_PROPERTY = "weather.ha.problem"
 
+    # -- the setup wizard is open: weather updates keep quiet meanwhile ---------------------------
+    _SETUP_PROPERTY = "weather.ha.setup_open"
+    _SETUP_MAX_AGE = 12 * 60 * 60           # a crashed wizard can't keep notifications off for ever
+
+    def setup_started(self) -> None:
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).setProperty(self._SETUP_PROPERTY, str(time.time()))
+
+    def setup_finished(self) -> None:
+        xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).clearProperty(self._SETUP_PROPERTY)
+
+    @property
+    def setup_open(self) -> bool:
+        try:
+            started = float(xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID).getProperty(self._SETUP_PROPERTY))
+        except ValueError:
+            return False
+        return 0 <= time.time() - started < self._SETUP_MAX_AGE
+
     def notify_problem(self, message_id: int, *args) -> None:
-        """Once per problem per Kodi session, and never on top of a playing video."""
+        """Once per problem per Kodi session, never on top of a playing video or an open setup."""
+        if self.setup_open:
+            self.log(message="Setup is open, not interrupting it with a weather notification.")
+            return      # not marked as reported, so it's shown later if it's still a problem
         home = xbmcgui.Window(_KodiMagicValues.HOME_WINDOW_ID)
         problem = "%s|%s" % (message_id, "|".join(str(a) for a in args))
         if home.getProperty(self._PROBLEM_PROPERTY) == problem:

@@ -107,10 +107,14 @@ class SetupWizard:
     def run(self) -> bool:
         # an open settings dialog would write its old values back over what we save
         xbmc.executebuiltin("Dialog.Close(addonsettings,true)")
-        result = self.check()
-        if result.ok:
-            return self.change_something(result)
-        return self.repair(result)
+        self.kodi.setup_started()       # weather updates in the meantime keep quiet
+        try:
+            result = self.check()
+            if result.ok:
+                return self.change_something(result)
+            return self.repair(result)
+        finally:
+            self.kodi.setup_finished()
 
     def repair(self, result: Diagnosis) -> bool:
         previous = None

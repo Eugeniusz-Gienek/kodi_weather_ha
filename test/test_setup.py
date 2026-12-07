@@ -146,6 +146,40 @@ class TestFreshSetup(SetupTestCase):
         self.assertIn(("ok", "addon#30328"), self.asked())
 
 
+class TestDistractedUser(SetupTestCase):
+    def test_qr_screen_waits_hours_not_minutes(self):
+        from plugin._phone_dialog import WAIT_FOR_PHONE
+        self.assertGreaterEqual(WAIT_FOR_PHONE, 6 * 60 * 60)
+
+    def test_weather_updates_stay_quiet_while_setup_is_open(self):
+        seen = {}
+
+        def meanwhile_kodi_refreshes_the_weather(window):
+            # HA is "away" for this update; setup is still on screen
+            from plugin import KodiHomeAssistantWeatherPlugin
+            xbmcaddon.SETTINGS["ha_server"], saved = "http://127.0.0.1:1", xbmcaddon.SETTINGS["ha_server"]
+            KodiHomeAssistantWeatherPlugin()
+            seen["notifications"] = list(xbmcgui.NOTIFICATIONS)
+            seen["setup_flag"] = xbmcgui.Window(10000).getProperty("weather.ha.setup_open")
+            xbmcaddon.SETTINGS["ha_server"] = saved
+            phone_scans_the_code(window)
+
+        self.run_wizard(answers=[("select", 0)], modal=meanwhile_kodi_refreshes_the_weather,
+                        ha_server=self.ha.url, ha_key="")
+        self.assertEqual(seen["notifications"], [])
+        self.assertTrue(seen["setup_flag"])
+        self.assertEqual(xbmcgui.Window(10000).getProperty("weather.ha.setup_open"), "")    # cleared at the end
+
+    def test_a_crashed_setup_does_not_silence_notifications_for_ever(self):
+        import time
+        self.start()
+        xbmcgui.Window(10000).setProperty("weather.ha.setup_open", str(time.time() - 13 * 60 * 60))
+        from plugin import KodiHomeAssistantWeatherPlugin
+        xbmcaddon.SETTINGS.update(ha_server="http://127.0.0.1:1", ha_key="x", ha_request_attempts="1")
+        KodiHomeAssistantWeatherPlugin()
+        self.assertEqual(xbmcgui.NOTIFICATIONS, ["addon#30021"])
+
+
 class TestRepairs(SetupTestCase):
     def configured(self, **overrides):
         settings = {"ha_server": self.ha.url, "ha_key": self.ha.token}

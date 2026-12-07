@@ -27,10 +27,16 @@ class _QrWindow(xbmcgui.WindowDialog):
             self.close()
 
 
+# People start, get distracted and come back hours later. Nothing in the login needs a short limit:
+# HA's one-time code only starts its own clock after the user logged in on the phone, and our code
+# stays valid while it's on screen (a stale HA login page on the phone: just scan again).
+WAIT_FOR_PHONE = 12 * 60 * 60
+
+
 def wait_for_phone(login: PhoneLogin, phone_url: str, folder: str, title: str, how: str,
-                   no_camera: str, back_hint: str, timeout: float = 600) -> LoginOutcome:
+                   no_camera: str, back_hint: str, timeout: float = WAIT_FOR_PHONE) -> LoginOutcome:
     """Shows the QR code until the phone finished logging in, the user pressed Back,
-    the time ran out or Kodi is closing."""
+    Kodi is closing - or, as a last resort, after 12 hours."""
     os.makedirs(folder, exist_ok=True)
     qr_path = os.path.join(folder, "login-%d.png" % int(time.time() * 1000))   # new name: Kodi caches textures
     veil_path = os.path.join(folder, "white.png")
