@@ -428,3 +428,11 @@ msgstr "Home Assistanta trzeba ponownie skonfigurować w przeglądarce."
 msgctxt "#30375"
 msgid "Home Assistant has no weather. Add a weather integration there, e.g. Met.no."
 msgstr "Home Assistant nie ma żadnej pogody. Dodaj tam integrację pogodową, np. Met.no."
+
+msgctxt "#30376"
+msgid "Fix problems by itself"
+msgstr "Naprawiaj problemy samodzielnie"
+
+msgctxt "#30377"
+msgid "When Home Assistant gets a new address, switches between http and https, or its weather gets renamed, the add-on quietly follows. Turned off, it asks first."
+msgstr "Gdy Home Assistant dostanie nowy adres, przełączy się między http i https albo jego pogoda zmieni nazwę, dodatek po cichu się dostosuje. Po wyłączeniu najpierw zapyta."

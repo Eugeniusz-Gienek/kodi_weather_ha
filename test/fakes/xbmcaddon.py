@@ -14,7 +14,7 @@ def reset(**settings):
         "ha_server": "", "ha_key": "",
         "ha_weather_forecast_entity_id": "weather.forecast_home", "ha_sun_entity_id": "sun.sun",
         "ha_check_ssl": "true", "logEnabled": "true", "remove_seconds": "false",
-        "errNotInform": "false", "ha_request_attempts": "1",
+        "errNotInform": "false", "ha_request_attempts": "1", "ha_fix_by_itself": "true",
     })
     SETTINGS.update({k: v for k, v in settings.items()})
     INFO.clear()

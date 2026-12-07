@@ -23,6 +23,7 @@ class _HomeAssistantWeatherPluginSettings(KodiPluginSetting):
     REMOVE_SECONDS = KodiPluginSetting(setting_id="remove_seconds", setting_type=bool)
     CERTIFICATE_PIN = KodiPluginSetting(setting_id="ha_cert_pin", setting_type=str)
     HOME_ASSISTANT_UUID = KodiPluginSetting(setting_id="ha_uuid", setting_type=str)
+    FIX_BY_ITSELF = KodiPluginSetting(setting_id="ha_fix_by_itself", setting_type=bool)
 
 
 class _HomeAssistantWeatherPluginStrings(IntEnum):
@@ -95,6 +96,11 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
     @property
     def remove_seconds(self) -> bool:
         return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.REMOVE_SECONDS)
+
+    @property
+    def fix_by_itself(self) -> bool:
+        """The service may follow HA to a new address etc. without asking (on unless an expert said no)."""
+        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.FIX_BY_ITSELF) is not False
 
     @property
     def get_err_not_inform(self) -> bool:

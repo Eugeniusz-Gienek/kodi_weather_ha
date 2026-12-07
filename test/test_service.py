@@ -136,6 +136,51 @@ class TestQuietFixes(ServiceTestCase):
         self.assertEqual(len(self.ha.hits), hits)
 
 
+    def test_https_now(self):
+        with FakeHA(tls=True) as secure:
+            http = secure.url.replace("https://", "http://")
+            self.start(**self.ok_settings(ha_server=http, ha_key=secure.token, ha_check_ssl="false"))
+            self.run_for(35)
+            self.assertEqual(self.settings["ha_server"], secure.url)
+            self.assertEqual(self.questions, [])
+
+
+class TestExpertsWhoWantToBeAsked(ServiceTestCase):
+    """'Fix problems by itself' off: nothing is changed behind their back, it becomes a question."""
+    def start(self, **settings):
+        return super().start(ha_fix_by_itself="false", **settings)
+
+    def test_moved_home_assistant_is_not_followed_but_offered(self):
+        self.announce()
+        self.network = [self.ha.url]
+        self.start(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD))
+        self.run_for(40 * 60)
+        self.assertEqual(self.settings["ha_server"], DEAD)
+        self.assertEqual(self.asked(), ["addon#30369"])
+
+    def test_https_switch_is_asked_about(self):
+        with FakeHA(tls=True) as secure:
+            http = secure.url.replace("https://", "http://")
+            self.start(**self.ok_settings(ha_server=http, ha_key=secure.token, ha_check_ssl="false"))
+            self.run_for(35)
+            self.assertEqual(self.settings["ha_server"], http)
+            self.assertEqual(self.asked(), ["addon#30370"])
+
+    def test_renamed_weather_is_asked_about(self):
+        self.start(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name"))
+        self.run_for(5 * 60)
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.old_name")
+        self.assertEqual(self.asked(), ["addon#30371"])
+
+    def test_nothing_is_written(self):
+        self.announce()
+        self.start(**self.ok_settings())
+        before = dict(self.settings)
+        self.run_for(60 * 60)
+        self.assertEqual(self.settings, before)
+        self.assertEqual(self.questions, [])
+
+
 class TestQuestions(ServiceTestCase):
     def test_rejected_login_is_asked_once_when_nobody_is_busy(self):
         self.start(idle=False, **self.ok_settings(ha_key="no-longer-valid"))

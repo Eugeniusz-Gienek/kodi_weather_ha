@@ -2,6 +2,7 @@
 
 What can be fixed without asking is fixed quietly: Home Assistant got a new IP (found again by its
 uuid), it switched between http and https, or the weather entity was renamed and there is only one.
+Experts can turn that off ("Fix problems by itself"); then these become questions too.
 What needs the user becomes ONE question, asked once per Kodi start and only when nobody is busy:
 an idle home screen, no playback, no other dialog. Saying yes opens the setup right at the fix.
 Problems that can't be fixed from Kodi (Home Assistant switched off...) are only mentioned once they
@@ -137,18 +138,19 @@ class WeatherService:
             self._not_set_up(now)
             return
         result = self._diagnose()
-        result, fixed = self.heal(result)
-        if result.ok:
+        result, fixed = self.heal(result) if kodi.fix_by_itself else (result, False)
+        if result.ok and not result.url_changed:
             if fixed:
                 kodi.refresh_weather_if_ours()
-            self.learn_uuid(result.url)
+            if kodi.fix_by_itself:
+                self.learn_uuid(result.url)     # only needed to follow HA by itself
             if self.last_finding not in (None, Finding.OK):
                 kodi.log("Home Assistant works again", level=KodiLogLevel.INFO)
             kodi.problem_solved()
             self._all_quiet(now)
             self.last_finding = Finding.OK
             return
-        finding = result.finding
+        finding = Finding.BAD_URL if result.url_changed else result.finding    # not fixed by itself: ask
         confirmed = finding == self.last_finding        # seen twice in a row: not just a hiccup
         for other in list(self.since):
             if other != finding:
@@ -176,6 +178,7 @@ class WeatherService:
             if result.url_changed:
                 kodi.log("Fixed: Home Assistant answers at %s now" % result.url, level=KodiLogLevel.WARNING)
                 self._quietly(kodi.move_home_assistant, result.url)
+                result.url_given = result.url           # what the settings say now
                 fixed = True
             if result.finding in _MAYBE_MOVED and kodi.home_assistant_uuid:
                 found = find_by_uuid(kodi.home_assistant_uuid, check_ssl=kodi.get_check_ssl)
@@ -209,7 +212,7 @@ class WeatherService:
 
     def question_for(self, result: Diagnosis, confirmed: bool, lasted: float) -> Optional[int]:
         finding = result.finding
-        if finding == Finding.BAD_URL:
+        if finding == Finding.BAD_URL or result.url_changed:
             return Question.FIX_ADDRESS                 # settings, not the network: no need to wait
         if not confirmed:
             return None

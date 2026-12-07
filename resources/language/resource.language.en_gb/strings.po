@@ -428,3 +428,11 @@ msgstr ""
 msgctxt "#30375"
 msgid "Home Assistant has no weather. Add a weather integration there, e.g. Met.no."
 msgstr ""
+
+msgctxt "#30376"
+msgid "Fix problems by itself"
+msgstr ""
+
+msgctxt "#30377"
+msgid "When Home Assistant gets a new address, switches between http and https, or its weather gets renamed, the add-on quietly follows. Turned off, it asks first."
+msgstr ""
