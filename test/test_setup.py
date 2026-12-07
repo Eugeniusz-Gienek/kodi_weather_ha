@@ -261,19 +261,66 @@ class TestRepairs(SetupTestCase):
 
 
 class TestCertificates(unittest.TestCase):
-    def test_http_typed_https_spoken_and_own_certificate(self):
-        with FakeHA(tls=True) as ha:
-            NETWORK[:] = []
-            xbmc.reset()
-            xbmcgui.reset()
-            xbmcaddon.reset(ha_server=ha.url.replace("https://", "http://"), ha_key=ha.token)
-            xbmcgui.ANSWERS.extend([("yesno", True)])
-            from plugin._setup import SetupWizard
-            with mock.patch("plugin._setup.find_home_assistants", fake_find):
-                self.assertTrue(SetupWizard().run())
-            self.assertEqual(xbmcaddon.SETTINGS["ha_server"], ha.url)          # switched to https by itself
-            self.assertEqual(xbmcaddon.SETTINGS["ha_check_ssl"], "false")      # after the user said yes
-            self.assertEqual([a[:2] for a in xbmcgui.ASKED], [("yesno", "addon#30321")])
+    """HA with its own certificate: trust exactly that one - checks stay on."""
+
+    def setUp(self):
+        self.ha = FakeHA(tls=True).start()
+        NETWORK[:] = []
+        patcher = mock.patch("plugin._setup.find_home_assistants", fake_find)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.ha.stop()
+
+    def wizard(self, answers, **settings):
+        xbmc.reset()
+        xbmcgui.reset()
+        xbmcaddon.reset(**settings)
+        xbmcgui.ANSWERS.extend(answers)
+        from plugin._setup import SetupWizard
+        return SetupWizard().run()
+
+    @property
+    def fingerprint(self):
+        import hashlib
+        import ssl
+        with open(self.ha.cert_path) as f:
+            return hashlib.sha256(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest()
+
+    def test_http_typed_https_spoken_trust_this_certificate(self):
+        self.assertTrue(self.wizard([("yesno", True)], ha_server=self.ha.url.replace("https://", "http://"),
+                                    ha_key=self.ha.token))
+        self.assertEqual(xbmcaddon.SETTINGS["ha_server"], self.ha.url)                 # https found by itself
+        self.assertEqual(xbmcaddon.SETTINGS["ha_cert_pin"], self.fingerprint)          # exactly this certificate
+        self.assertEqual(xbmcaddon.SETTINGS["ha_check_ssl"], "true")                   # checks stay on
+        question = xbmcgui.ASKED[0][1]
+        self.assertTrue(question.startswith("addon#30357\n"), question)
+        self.assertEqual(xbmcgui.YESNO_OPTIONS[0]["yeslabel"], "addon#30360")
+        weather = run_plugin(keep_profile=True, **dict(xbmcaddon.SETTINGS))            # the weather works pinned
+        self.assertEqual(weather.props.get("Current.Temperature"), "3°C")
+
+    def test_changed_certificate_is_asked_about_again(self):
+        self.assertTrue(self.wizard([("yesno", True)], ha_server=self.ha.url, ha_key=self.ha.token,
+                                    ha_cert_pin="ab" * 32))
+        self.assertTrue(xbmcgui.ASKED[0][1].startswith("addon#30358\n"))
+        self.assertEqual(xbmcaddon.SETTINGS["ha_cert_pin"], self.fingerprint)
+
+    def test_not_trusting_changes_nothing(self):
+        self.assertFalse(self.wizard([("yesno", False)], ha_server=self.ha.url, ha_key=self.ha.token))
+        self.assertEqual(xbmcaddon.SETTINGS.get("ha_cert_pin", ""), "")
+
+    def test_wrong_pin_is_never_accepted_by_the_weather_update(self):
+        weather = run_plugin(ha_server=self.ha.url, ha_key=self.ha.token, ha_cert_pin="ab" * 32)
+        self.assertEqual(weather.props.get("Current.Temperature", ""), "")
+        self.assertIn("addon#30023", weather.notifications)
+
+    def test_pin_dropped_once_the_certificate_is_publicly_trusted(self):
+        import os
+        with mock.patch.dict(os.environ, {"REQUESTS_CA_BUNDLE": self.ha.cert_path}):
+            self.assertTrue(self.wizard([("select", -1)], ha_server=self.ha.url, ha_key=self.ha.token,
+                                        ha_cert_pin=self.fingerprint))
+        self.assertEqual(xbmcaddon.SETTINGS["ha_cert_pin"], "")
 
 
 class TestOldLogins(SetupTestCase):

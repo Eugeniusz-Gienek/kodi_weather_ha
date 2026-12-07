@@ -60,6 +60,24 @@
                     <control type="toggle"/>
                 </setting>
             </group>
+            <group id="3">
+                <!-- filled in by setup, never shown: the certificate the user chose to trust, and
+                     which Home Assistant this is (its uuid), to find it again after an IP change -->
+                <setting id="ha_cert_pin" type="string">
+                    <level>4</level>
+                    <default></default>
+                    <constraints><allowempty>true</allowempty></constraints>
+                    <visible>false</visible>
+                    <control type="edit" format="string"/>
+                </setting>
+                <setting id="ha_uuid" type="string">
+                    <level>4</level>
+                    <default></default>
+                    <constraints><allowempty>true</allowempty></constraints>
+                    <visible>false</visible>
+                    <control type="edit" format="string"/>
+                </setting>
+            </group>
         </category>
         <category id="advanced" label="30008">
             <group id="1">

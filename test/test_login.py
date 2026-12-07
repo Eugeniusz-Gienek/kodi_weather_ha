@@ -149,6 +149,22 @@ class TestHttpsWithOwnCertificate(unittest.TestCase):
                 waiter.join(25)
             self.assertTrue(result["outcome"].ok, result["outcome"])
 
+    def test_pinned_certificate_works_for_requests_and_websocket(self):
+        import hashlib
+        import ssl
+        with FakeHA(tls=True) as ha:
+            with open(ha.cert_path) as f:
+                pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest()
+            for check, should_work in ((pin, True), ("cd" * 32, False)):
+                login = PhoneLogin(ha.url, "127.0.0.1", NAME + check[:4], check_ssl=check)
+                phone_url = login.start()
+                result = {}
+                waiter = threading.Thread(target=lambda: result.update(outcome=login.wait(timeout=20)))
+                waiter.start()
+                requests.get(phone_url, timeout=30, verify=False)
+                waiter.join(25)
+                self.assertEqual(result["outcome"].ok, should_work, (check[:8], result["outcome"]))
+
     def test_certificate_problem_is_reported(self):
         outcome, ha = self.login_against(check_ssl=True)
         self.assertEqual(outcome.error, LoginError.UNREACHABLE)

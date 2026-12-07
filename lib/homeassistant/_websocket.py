@@ -10,6 +10,8 @@ import ssl
 import struct
 import urllib.parse
 
+from ._http import is_pinned
+
 _GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_MESSAGE = 4 * 1024 * 1024      # nothing we ask for comes close; protects against garbage
 
@@ -32,11 +34,15 @@ class MiniWebSocket:
         try:
             sock = socket.create_connection((host, port), timeout=timeout)
             if secure:
-                context = ssl.create_default_context(cafile=cafile)
-                if not check_ssl:
+                pinned = is_pinned(check_ssl)
+                context = ssl.create_default_context(cafile=None if pinned else cafile)
+                if pinned or not check_ssl:
                     context.check_hostname = False
                     context.verify_mode = ssl.CERT_NONE
                 sock = context.wrap_socket(sock, server_hostname=host)
+                if pinned and hashlib.sha256(sock.getpeercert(binary_form=True) or b"").hexdigest() != check_ssl:
+                    sock.close()
+                    raise WebSocketError("Certificate isn't the trusted one (fingerprint mismatch)")
         except (OSError, ssl.SSLError) as e:
             raise WebSocketError("Can't connect to %s:%s: %s" % (host, port, e))
         self._sock = sock

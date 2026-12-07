@@ -3,6 +3,7 @@ from enum import IntEnum
 import xbmc
 
 from lib.homeassistant import clean_server_url, clean_token, clean_entity_id
+from lib.homeassistant._http import is_pinned
 from lib.kodi import KodiWeatherPluginAdapter, KodiPluginSetting
 
 
@@ -20,6 +21,8 @@ class _HomeAssistantWeatherPluginSettings(KodiPluginSetting):
     REQUEST_ATTEMPTS =  KodiPluginSetting(setting_id="ha_request_attempts", setting_type=int)
     ERR_NOT_INFORM = KodiPluginSetting(setting_id="errNotInform", setting_type=bool)
     REMOVE_SECONDS = KodiPluginSetting(setting_id="remove_seconds", setting_type=bool)
+    CERTIFICATE_PIN = KodiPluginSetting(setting_id="ha_cert_pin", setting_type=str)
+    HOME_ASSISTANT_UUID = KodiPluginSetting(setting_id="ha_uuid", setting_type=str)
 
 
 class _HomeAssistantWeatherPluginStrings(IntEnum):
@@ -48,8 +51,26 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
             and bool(self.home_assistant_entity_forecast)
         )   # the sun entity is optional
     @property
-    def get_check_ssl(self) -> bool:
-        return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.CHECK_SSL)
+    def get_check_ssl(self):
+        """True / False, or the fingerprint of the one certificate the user chose to trust."""
+        if not self._get_setting(setting=_HomeAssistantWeatherPluginSettings.CHECK_SSL):
+            return False        # expert switched checking off
+        return self.certificate_pin or True
+
+    @property
+    def certificate_pin(self) -> str:
+        pin = (self._get_setting(setting=_HomeAssistantWeatherPluginSettings.CERTIFICATE_PIN) or "").strip().lower()
+        return pin if is_pinned(pin) else ""
+
+    def set_certificate_pin(self, fingerprint: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.CERTIFICATE_PIN, fingerprint or "")
+
+    @property
+    def home_assistant_uuid(self) -> str:
+        return (self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID) or "").strip()
+
+    def set_home_assistant_uuid(self, uuid: str) -> None:
+        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID, uuid or "")
 
     @property
     def remove_seconds(self) -> bool:

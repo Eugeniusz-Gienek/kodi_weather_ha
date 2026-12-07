@@ -352,3 +352,19 @@ msgstr ""
 msgctxt "#30356"
 msgid "Old logins removed: %d"
 msgstr ""
+
+msgctxt "#30357"
+msgid "Home Assistant uses its own certificate. Trust exactly this one?"
+msgstr ""
+
+msgctxt "#30358"
+msgid "Home Assistant's certificate has changed. Trust the new one?"
+msgstr ""
+
+msgctxt "#30359"
+msgid "Fingerprint: %s"
+msgstr ""
+
+msgctxt "#30360"
+msgid "Trust it"
+msgstr ""

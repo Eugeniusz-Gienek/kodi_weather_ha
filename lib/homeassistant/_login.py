@@ -27,6 +27,7 @@ from typing import Callable, Dict, Optional, Tuple
 
 import requests
 
+from . import _http
 from ._websocket import MiniWebSocket, WebSocketError
 
 _TIMEOUT = (5, 20)
@@ -249,10 +250,10 @@ class PhoneLogin:
 
     def _exchange(self, code: str) -> LoginOutcome:
         try:
-            r = requests.post(self.ha_url + "/auth/token", data={
+            r = _http.post(self.ha_url + "/auth/token", self.check_ssl, data={
                 "grant_type": "authorization_code", "code": code,
                 "client_id": self.phone_url, "code_verifier": self._verifier,
-            }, verify=self.check_ssl, timeout=_TIMEOUT)
+            }, timeout=_TIMEOUT)
         except requests.exceptions.RequestException as e:
             return LoginOutcome(error=LoginError.UNREACHABLE, detail="token endpoint: %s" % e)
         if r.status_code in (400, 401, 403):
@@ -270,7 +271,7 @@ class PhoneLogin:
     def _long_lived_token(self, access_token: str) -> LoginOutcome:
         ws_url = "ws" + self.ha_url[len("http"):] + "/api/websocket"
         try:
-            with MiniWebSocket(ws_url, check_ssl=self.check_ssl, cafile=ca_bundle() if self.check_ssl else None) as ws:
+            with MiniWebSocket(ws_url, check_ssl=self.check_ssl, cafile=ca_bundle() if self.check_ssl is True else None) as ws:
                 hello = ws.recv_json()
                 if not isinstance(hello, dict) or hello.get("type") != "auth_required":
                     return LoginOutcome(error=LoginError.TOKEN_CREATION, detail="unexpected greeting")
@@ -297,8 +298,8 @@ class PhoneLogin:
     def _verified(self, token: str, name: str) -> LoginOutcome:
         """One real API call with the new token before calling it a success."""
         try:
-            r = requests.get(self.ha_url + "/api/", headers={"Authorization": "Bearer " + token},
-                             verify=self.check_ssl, timeout=_TIMEOUT)
+            r = _http.get(self.ha_url + "/api/", self.check_ssl, headers={"Authorization": "Bearer " + token},
+                          timeout=_TIMEOUT)
         except requests.exceptions.RequestException as e:
             return LoginOutcome(error=LoginError.UNREACHABLE, detail="checking new token: %s" % e)
         if not r.ok:
@@ -309,7 +310,6 @@ class PhoneLogin:
         if not refresh_token:
             return
         try:
-            requests.post(self.ha_url + "/auth/revoke", data={"token": refresh_token},
-                          verify=self.check_ssl, timeout=_TIMEOUT)
+            _http.post(self.ha_url + "/auth/revoke", self.check_ssl, data={"token": refresh_token}, timeout=_TIMEOUT)
         except requests.exceptions.RequestException:
             pass    # worst case HA removes an unused session by itself later

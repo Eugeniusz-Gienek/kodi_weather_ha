@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 import requests
 
 from ._errors import RequestErrorCode, code_for_exception
+from . import _http
 from ._forecast import HomeAssistantWeatherCondition
 from ._input import clean_entity_id, clean_server_url, clean_token
 
@@ -91,7 +92,7 @@ def _finding_for_code(code: int) -> str:
 def _get(url: str, token: Optional[str], check_ssl: bool) -> requests.Response:
     headers = {"Authorization": "Bearer " + token} if token else {}
     try:
-        return requests.get(url, headers=headers, verify=check_ssl, timeout=_TIMEOUT)
+        return _http.get(url, check_ssl, headers=headers, timeout=_TIMEOUT)
     except requests.exceptions.RequestException as e:
         raise _Stop(_finding_for_code(code_for_exception(e)), str(e))
     except ValueError as e:
@@ -109,7 +110,7 @@ def _probe_once(url: str, check_ssl: bool):
     """(finding, scheme_mixup): scheme_mixup means "try the other scheme" - plain http spoken to an
     https port (connection opens, then gets dropped) or https spoken to a plain http port (SSL error)."""
     try:
-        r = requests.get(url + "/auth/providers", verify=check_ssl, timeout=_TIMEOUT)
+        r = _http.get(url + "/auth/providers", check_ssl, timeout=_TIMEOUT)
     except requests.exceptions.SSLError:
         return Finding.CERTIFICATE, url.startswith("https://")
     except requests.exceptions.ConnectionError as e:

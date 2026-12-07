@@ -53,5 +53,19 @@ class TestListAndRemove(unittest.TestCase):
         self.assertEqual(remove_logins(self.ha.url, self.mine_now, ["rt-does-not-exist"]), 0)
 
 
+class TestPinnedWebsocket(unittest.TestCase):
+    def test_token_list_over_pinned_tls(self):
+        import hashlib
+        import ssl
+        from lib.homeassistant._websocket import WebSocketError
+        with FakeHA(tls=True) as ha:
+            with open(ha.cert_path) as f:
+                pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(f.read())).hexdigest()
+            mine = ha.add_kodi_login(unique_token_name("Kitchen", "aaaa"))
+            self.assertEqual(len(list_kodi_logins(ha.url, mine, check_ssl=pin)), 1)
+            with self.assertRaises(WebSocketError):
+                list_kodi_logins(ha.url, mine, check_ssl="ef" * 32)
+
+
 if __name__ == "__main__":
     unittest.main()

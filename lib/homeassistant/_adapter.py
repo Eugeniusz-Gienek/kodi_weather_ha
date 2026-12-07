@@ -7,6 +7,7 @@ import requests, urllib3
 from requests import RequestException
 
 from ._errors import RequestError, RequestErrorCode
+from . import _http
 from ._forecast import (
     HomeAssistantForecast, HomeAssistantCurrentForecast, HomeAssistantHourlyForecast, HomeAssistantDailyForecast
 )
@@ -58,11 +59,10 @@ class HomeAssistantAdapter:
             try:
                 # verify= is simply ignored by requests for plain http, so one code path is enough
                 if post:
-                    r = requests.post(url=url, headers=headers, json=data, params={"return_response": True},
-                                      verify=check_ssl, timeout=HomeAssistantAdapter.TIMEOUT)
+                    r = _http.post(url, check_ssl, headers=headers, json=data, params={"return_response": True},
+                                   timeout=HomeAssistantAdapter.TIMEOUT)
                 else:
-                    r = requests.get(url=url, headers=headers, params=data, verify=check_ssl,
-                                     timeout=HomeAssistantAdapter.TIMEOUT)
+                    r = _http.get(url, check_ssl, headers=headers, params=data, timeout=HomeAssistantAdapter.TIMEOUT)
             except requests.exceptions.SSLError as e:
                 err_code_received, err_msg = RequestErrorCode.SSL, str(e)
                 break   # a certificate won't fix itself in a few seconds

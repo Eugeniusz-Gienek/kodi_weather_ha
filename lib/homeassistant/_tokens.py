@@ -30,7 +30,7 @@ class _Session:
 
     def __init__(self, url: str, token: str, check_ssl: bool):
         self.ws = MiniWebSocket("ws" + url[len("http"):] + "/api/websocket", check_ssl=check_ssl,
-                                cafile=ca_bundle() if check_ssl else None)
+                                cafile=ca_bundle() if check_ssl is True else None)
         self.next_id = 1
         try:
             hello = self.ws.recv_json()

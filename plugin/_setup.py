@@ -15,8 +15,10 @@ import xbmcvfs
 
 from lib.homeassistant import (
     Diagnosis, Finding, KodiLogin, LoginError, PhoneLogin, TokenError, clean_server_url, clean_token, diagnose,
-    find_home_assistants, list_kodi_logins, local_ip_towards, probe, remove_logins, unique_token_name,
+    find_home_assistants, is_home_assistant, list_kodi_logins, local_ip_towards, probe, remove_logins,
+    unique_token_name,
 )
+from lib.homeassistant._http import certificate_fingerprint, readable_fingerprint
 from lib.homeassistant._websocket import WebSocketError
 from lib.kodi import KodiLogLevel
 from ._kodi_adapter import _HomeAssistantWeatherPluginStrings as Messages
@@ -69,6 +71,11 @@ class Texts(IntEnum):
     LAST_USED = 30354
     NO_OLD_LOGINS = 30355
     REMOVED = 30356
+    CERT_OWN = 30357
+    CERT_CHANGED = 30358
+    FINGERPRINT = 30359
+    TRUST_IT = 30360
+    CANCEL = 222            # Kodi's own "Cancel"
 
 
 _FINDING_MESSAGES = {
@@ -113,7 +120,27 @@ class SetupWizard:
         finally:
             progress.close()
         self.kodi.log("Setup check: %s %s" % (result.finding, result.detail), level=KodiLogLevel.INFO)
+        if result.ok and self.kodi.certificate_pin and is_home_assistant(result.url, True) == Finding.OK:
+            # the certificate is now trusted publicly (e.g. moved to Let's Encrypt): no pin needed any more
+            self.kodi.set_certificate_pin("")
+            self.kodi.log("Certificate is publicly trusted now, dropped the pinned one", level=KodiLogLevel.INFO)
         return result
+
+    def trust_certificate(self, url: str) -> bool:
+        """HA has its own certificate (self-signed / home CA): trust exactly that one, checks stay on.
+        The fingerprint is shown so experts can compare it with the real one."""
+        fingerprint = certificate_fingerprint(url)
+        if not fingerprint:
+            self.tell(Messages.HOMEASSISTANT_CANT_REACH)
+            return False
+        question = Texts.CERT_CHANGED if self.kodi.certificate_pin else Texts.CERT_OWN
+        message = "%s\n%s" % (self.text(question), self.text(Texts.FINGERPRINT, readable_fingerprint(fingerprint)))
+        if not self.dialog.yesno(self.kodi.addon_name, message, nolabel=self.text(Texts.CANCEL),
+                                 yeslabel=self.text(Texts.TRUST_IT)):
+            return False
+        self.kodi.set_certificate_pin(fingerprint)
+        self.kodi.log("Trusting the certificate %s" % fingerprint, level=KodiLogLevel.INFO)
+        return True
 
     # -- the whole thing -------------------------------------------------------------------------
     def run(self) -> bool:
@@ -141,9 +168,8 @@ class SetupWizard:
                 if not self.find_home_assistant():
                     return False
             elif finding == Finding.CERTIFICATE:
-                if not self.dialog.yesno(self.kodi.addon_name, self.text(Texts.CERTIFICATE)):
+                if not self.trust_certificate(result.url):
                     return False
-                self.kodi.set_check_ssl(False)
             elif finding == Finding.NOT_ONBOARDED:
                 self.tell(Texts.NOT_ONBOARDED)
                 return False
