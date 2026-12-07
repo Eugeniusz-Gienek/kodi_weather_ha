@@ -264,3 +264,23 @@ def find_home_assistants(extra_candidates: Iterable[str] = (), mdns_timeout: flo
         seen_endpoints |= endpoints
         unique.append(found)
     return unique
+
+
+def find_by_uuid(uuid: str, check_ssl=True, mdns_timeout: float = 2.0) -> Optional[FoundHomeAssistant]:
+    """The Home Assistant with this uuid, wherever it is now (e.g. after the router gave it a new IP)."""
+    if not uuid:
+        return None
+    for found in find_home_assistants((), mdns_timeout=mdns_timeout, check_ssl=check_ssl, usual=()):
+        if found.uuid == uuid:
+            return found
+    return None
+
+
+def uuid_for(url: str, check_ssl=True, mdns_timeout: float = 2.0) -> str:
+    """Which HA (uuid) answers at this address - learned from its own announcement, '' if unknown
+    (e.g. HA in Docker without host networking doesn't announce itself)."""
+    wanted = _endpoints(url)
+    for found in find_home_assistants((), mdns_timeout=mdns_timeout, check_ssl=check_ssl, usual=()):
+        if found.uuid and (found.url == url or (wanted and _endpoints(found.url) & wanted)):
+            return found.uuid
+    return ""

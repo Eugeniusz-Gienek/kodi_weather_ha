@@ -102,6 +102,36 @@ class TestFreshSetup(SetupTestCase):
             self.assertEqual(self.settings["ha_server"], other.url)
             self.assertEqual(len(other.created_tokens), 1)
 
+    def test_remembers_which_ha_it_is(self):
+        from lib.homeassistant._discovery import Announcement
+        port = int(self.ha.url.rsplit(":", 1)[1])
+        announced = Announcement(instance="Dom._home-assistant._tcp.local", port=port, addresses=["127.0.0.1"],
+                                 properties={"uuid": "u-dom", "location_name": "Dom"})
+
+        def find_with_mdns(extra, check_ssl=True):
+            with mock.patch("lib.homeassistant._discovery.query_mdns", return_value=[announced]):
+                return real_find(list(extra), check_ssl=check_ssl, usual=[])
+        with mock.patch("plugin._setup.find_home_assistants", find_with_mdns):
+            self.run_wizard(answers=[("select", 1), ("input", self.ha.token)])
+        self.assertEqual(self.settings["ha_uuid"], "u-dom " + self.ha.url)    # tied to the address
+
+        from plugin._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter
+        kodi = _KodiHomeAssistantWeatherPluginAdapter()
+        self.assertEqual(kodi.home_assistant_uuid, "u-dom")
+        kodi.set_home_assistant_url("http://192.168.0.99:8123")                 # typed in Expert settings
+        self.assertEqual(kodi.home_assistant_uuid, "")                          # an unknown HA now
+
+    def test_another_ha_forgets_the_trusted_certificate(self):
+        from plugin._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter
+        self.start(ha_server="https://old:8123", ha_uuid="u-old https://old:8123", ha_cert_pin="ab" * 32)
+        kodi = _KodiHomeAssistantWeatherPluginAdapter()
+        kodi.move_home_assistant("https://192.168.0.7:8123")                    # same HA, new IP
+        self.assertEqual((kodi.home_assistant_uuid, kodi.certificate_pin), ("u-old", "ab" * 32))
+        kodi.use_home_assistant("https://192.168.0.7:8123", "u-old")            # picked it again in setup
+        self.assertEqual(kodi.certificate_pin, "ab" * 32)
+        kodi.use_home_assistant("https://other:8123", "u-other")                # really another one
+        self.assertEqual((kodi.home_assistant_uuid, kodi.certificate_pin), ("u-other", ""))
+
     def test_nothing_found_so_the_address_is_typed(self):
         NETWORK[:] = []
         typed = self.ha.url.replace("http://", "")

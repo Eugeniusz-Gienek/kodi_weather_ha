@@ -159,7 +159,7 @@ class SetupWizard:
         previous = None
         for _ in range(self.MAX_ROUNDS):
             if result.url_changed:                      # e.g. http typed, HA speaks https: fix it quietly
-                self.kodi.set_home_assistant_url(result.url)
+                self.kodi.move_home_assistant(result.url)
             finding = result.finding
             if finding == Finding.OK:
                 self.finish(result)
@@ -246,8 +246,9 @@ class SetupWizard:
             chosen = found[index]
         else:
             return self.type_address()
-        self.kodi.set_home_assistant_url(chosen.url)
-        self.kodi.log("Using Home Assistant %r at %s" % (chosen.name, chosen.url), level=KodiLogLevel.INFO)
+        self.kodi.use_home_assistant(chosen.url, chosen.uuid)  # uuid '' if it didn't announce itself
+        self.kodi.log("Using Home Assistant %r at %s (uuid %s)" % (chosen.name, chosen.url, chosen.uuid or "?"),
+                      level=KodiLogLevel.INFO)
         return True
 
     def type_address(self) -> bool:
@@ -271,7 +272,7 @@ class SetupWizard:
             finally:
                 progress.close()
             if finding in _FOUND_HA:
-                self.kodi.set_home_assistant_url(url)
+                self.kodi.use_home_assistant(url, "")       # which HA it is gets learned later
                 return True
             self.tell(_FINDING_MESSAGES.get(finding, Messages.HOMEASSISTANT_CANT_REACH))
 

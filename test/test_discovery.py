@@ -144,6 +144,29 @@ class TestFinding(unittest.TestCase):
         with FakeHA(tls=True) as tls_ha:
             self.assertEqual(find_home_assistants([tls_ha.url], use_mdns=False, usual=()), [])
 
+    def announced(self, uuid="u-dom", url=None):
+        from lib.homeassistant._discovery import Announcement
+        port = int((url or self.ha.url).rsplit(":", 1)[1])
+        return Announcement(instance="Dom._home-assistant._tcp.local", port=port, addresses=["127.0.0.1"],
+                            properties={"uuid": uuid, "location_name": "Dom"})
+
+    def test_find_by_uuid_after_the_ip_changed(self):
+        from unittest import mock
+        from lib.homeassistant import find_by_uuid
+        with mock.patch("lib.homeassistant._discovery.query_mdns", return_value=[self.announced()]):
+            self.assertEqual(find_by_uuid("u-dom").url, "http://127.0.0.1:%s" % self.ha.url.rsplit(":", 1)[1])
+            self.assertIsNone(find_by_uuid("u-someone-elses"))
+            self.assertIsNone(find_by_uuid(""))
+
+    def test_learn_which_ha_answers_at_an_address(self):
+        from unittest import mock
+        from lib.homeassistant import uuid_for
+        port = self.ha.url.rsplit(":", 1)[1]
+        with mock.patch("lib.homeassistant._discovery.query_mdns", return_value=[self.announced()]):
+            self.assertEqual(uuid_for(self.ha.url), "u-dom")
+            self.assertEqual(uuid_for("http://localhost:%s" % port), "u-dom")      # same box, other name
+            self.assertEqual(uuid_for("http://127.0.0.1:1"), "")
+
     def test_same_ha_by_two_names_counts_once(self):
         port = self.ha.url.rsplit(":", 1)[1]
         found = self.find(self.ha.url, "http://localhost:%s" % port, "127.0.0.1:%s" % port)

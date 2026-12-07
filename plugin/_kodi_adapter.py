@@ -67,10 +67,30 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
 
     @property
     def home_assistant_uuid(self) -> str:
-        return (self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID) or "").strip()
+        """Which Home Assistant the address belongs to (from its own announcement on the network).
+        Stored together with the address it was learned for: if the address gets changed some other
+        way (e.g. typed in the Expert settings), the old uuid stops counting by itself."""
+        stored = (self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID) or "").strip()
+        uuid, _, url = stored.partition(" ")
+        return uuid if url and url == self.home_assistant_url else ""
 
     def set_home_assistant_uuid(self, uuid: str) -> None:
-        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID, uuid or "")
+        value = "%s %s" % (uuid, self.home_assistant_url) if uuid and self.home_assistant_url else ""
+        self._set_setting(_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_UUID, value)
+
+    def use_home_assistant(self, url: str, uuid: str) -> None:
+        """Another (or the first) Home Assistant: a certificate trusted for the old one doesn't count."""
+        same_one = bool(uuid) and uuid == self.home_assistant_uuid
+        self.set_home_assistant_url(url)
+        self.set_home_assistant_uuid(uuid)
+        if not same_one:
+            self.set_certificate_pin("")
+
+    def move_home_assistant(self, url: str) -> None:
+        """The same Home Assistant at a new address (new IP, http <-> https): keeps what we know about it."""
+        uuid = self.home_assistant_uuid
+        self.set_home_assistant_url(url)
+        self.set_home_assistant_uuid(uuid)
 
     @property
     def remove_seconds(self) -> bool:

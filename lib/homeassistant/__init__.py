@@ -8,5 +8,5 @@ from ._forecast import (
 from ._sun import HomeAssistantSunInfo
 from ._doctor import diagnose, list_weather_entities, is_home_assistant, probe, Diagnosis, Finding, WeatherEntity
 from ._login import PhoneLogin, LoginOutcome, LoginError, unique_token_name, parse_token_name, local_ip_towards
-from ._discovery import find_home_assistants, query_mdns, FoundHomeAssistant, Announcement
+from ._discovery import find_home_assistants, find_by_uuid, uuid_for, query_mdns, FoundHomeAssistant, Announcement
 from ._tokens import KodiLogin, TokenError, list_kodi_logins, remove_logins
