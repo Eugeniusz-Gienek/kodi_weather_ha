@@ -23,7 +23,7 @@ class _HomeAssistantWeatherPluginSettings(KodiPluginSetting):
 
 
 class _HomeAssistantWeatherPluginStrings(IntEnum):
-    SETTINGS_REQUIRED = 30010
+    SETTINGS_REQUIRED = 30329   # points to the "Set up / fix weather" button
     HOMEASSISTANT_UNAUTHORIZED = 30011
     HOMEASSISTANT_UNREACHABLE = 30013
     HOMEASSISTANT_UNEXPECTED_RESPONSE = 30014
