@@ -273,7 +273,105 @@ class TestCertificates(unittest.TestCase):
                 self.assertTrue(SetupWizard().run())
             self.assertEqual(xbmcaddon.SETTINGS["ha_server"], ha.url)          # switched to https by itself
             self.assertEqual(xbmcaddon.SETTINGS["ha_check_ssl"], "false")      # after the user said yes
-            self.assertEqual(xbmcgui.ASKED, [("yesno", "addon#30321")])
+            self.assertEqual([a[:2] for a in xbmcgui.ASKED], [("yesno", "addon#30321")])
+
+
+class TestOldLogins(SetupTestCase):
+    UUID = "4b6f6469-2d6b-6974-6368-656e2d626f78"
+
+    def setUp(self):
+        super().setUp()
+        import hashlib
+        self.kodi_profile = tempfile.mkdtemp()
+        with open(os.path.join(self.kodi_profile, "guisettings.xml"), "w") as f:
+            f.write('<settings version="2"><setting id="services.deviceuuid">%s</setting></settings>' % self.UUID)
+        self.tag = hashlib.sha256(self.UUID.encode()).hexdigest()[:6]
+        import xbmcvfs
+        xbmcvfs.SPECIAL["special://profile/"] = self.kodi_profile
+        self.addCleanup(xbmcvfs.SPECIAL.clear)
+        from lib.homeassistant import unique_token_name
+        self.mine_old = self.ha.add_kodi_login(unique_token_name("Kitchen", self.tag), "2026-11-01T10:00:00+00:00")
+        self.other_kodi = self.ha.add_kodi_login(unique_token_name("Bedroom", "bbbbbb"), "2026-11-02T10:00:00+00:00")
+        self.untagged = self.ha.add_kodi_login("Kodi weather \u00b7 gigabyte test \u00b7 2026-12-07 09:41",
+                                               "2026-11-03T10:00:00+00:00")
+
+    def configured(self, **overrides):
+        settings = {"ha_server": self.ha.url, "ha_key": ""}
+        settings.update(overrides)
+        return settings
+
+    def test_new_logins_carry_this_kodis_tag_not_its_uuid(self):
+        self.run_wizard(answers=[("select", 0), ("yesno", False)], modal=phone_scans_the_code, **self.configured())
+        name = self.ha.created_tokens[-1][0]
+        self.assertIn("#" + self.tag, name)
+        self.assertNotIn(self.UUID, name)
+
+    def test_offers_to_remove_only_this_kodis_older_logins_default_keep(self):
+        self.run_wizard(answers=[("select", 0), ("yesno", True)], modal=phone_scans_the_code, **self.configured())
+        self.assertEqual(self.asked("yesno")[0][1], "addon#30336")
+        self.assertEqual(xbmcgui.YESNO_OPTIONS[0], {"nolabel": "addon#30338", "yeslabel": "addon#30339",
+                                                    "defaultbutton": xbmcgui.DLG_YESNO_NO_BTN})
+        self.assertNotIn(self.mine_old, self.ha.token_info)                   # removed, as asked
+        for kept in (self.other_kodi, self.untagged, self.ha.token):           # never even offered
+            self.assertIn(kept, self.ha.token_info)
+        self.assertIn(self.settings["ha_key"], self.ha.token_info)            # the new login works
+        self.assertIn("addon#30356", xbmcgui.NOTIFICATIONS)
+
+    def test_keep_means_keep(self):
+        self.run_wizard(answers=[("select", 0), ("yesno", False)], modal=phone_scans_the_code, **self.configured())
+        self.assertIn(self.mine_old, self.ha.token_info)
+
+    def test_no_question_when_this_kodi_has_no_older_logins(self):
+        del self.ha.token_info[self.mine_old]
+        self.ha.extra_tokens.discard(self.mine_old)
+        self.run_wizard(answers=[("select", 0)], modal=phone_scans_the_code, **self.configured())
+        self.assertEqual(self.asked("yesno"), [])
+
+    def test_old_logins_list_nothing_preselected_only_ticked_removed(self):
+        current = self.ha.add_kodi_login(unique_name("Kitchen", self.tag), "2026-12-01T10:00:00+00:00")
+        self.run_wizard(answers=[("select", 3), ("multiselect", [1])], **self.configured(ha_key=current))
+        labels = self.asked("multiselect")[0][2]
+        self.assertEqual(labels, [
+            "Kitchen (addon#30351) \u00b7 addon#30353",
+            "Bedroom (#bbbbbb) \u00b7 addon#30353",
+            "gigabyte test (addon#30352) \u00b7 addon#30353",
+        ])
+        self.assertNotIn(self.other_kodi, self.ha.token_info)                 # the ticked one
+        for kept in (self.mine_old, self.untagged, current, self.ha.token):
+            self.assertIn(kept, self.ha.token_info)
+
+    def test_old_logins_list_when_there_is_nothing(self):
+        for token in (self.mine_old, self.other_kodi, self.untagged):
+            del self.ha.token_info[token]
+        current = self.ha.add_kodi_login(unique_name("Kitchen", self.tag))
+        self.run_wizard(answers=[("select", 3)], **self.configured(ha_key=current))
+        self.assertIn(("ok", "addon#30355"), self.asked())
+
+
+class TestInstallationTag(unittest.TestCase):
+    def test_random_tag_until_kodi_has_its_uuid_then_both_count_as_this_kodi(self):
+        import hashlib
+        import xbmcvfs
+        xbmc.reset()
+        xbmcgui.reset()
+        xbmcaddon.reset()
+        kodi_profile = tempfile.mkdtemp()
+        xbmcvfs.SPECIAL["special://profile/"] = kodi_profile
+        self.addCleanup(xbmcvfs.SPECIAL.clear)
+        from plugin._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter as Adapter
+        first, known = Adapter().installation_tags()
+        self.assertEqual(len(first), 6)
+        self.assertEqual(Adapter().installation_tags(), (first, [first]))       # kept, not re-rolled
+        with open(os.path.join(kodi_profile, "guisettings.xml"), "w") as f:
+            f.write('<settings version="2"><setting id="services.deviceuuid">u-1</setting></settings>')
+        current, known = Adapter().installation_tags()
+        self.assertEqual(current, hashlib.sha256(b"u-1").hexdigest()[:6])
+        self.assertEqual(known, [first, current])
+
+
+def unique_name(device, tag):
+    from lib.homeassistant import unique_token_name
+    return unique_token_name(device, tag)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,13 @@
 import os
 
 
+SPECIAL = {}     # "special://profile/" -> a folder; tests set it
+
+
 def translatePath(path):
+    for prefix, folder in SPECIAL.items():
+        if path.startswith(prefix):
+            return os.path.join(folder, path[len(prefix):])
     return path
 
 

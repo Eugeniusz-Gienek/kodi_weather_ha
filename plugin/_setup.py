@@ -14,9 +14,10 @@ import xbmcgui
 import xbmcvfs
 
 from lib.homeassistant import (
-    Diagnosis, Finding, LoginError, PhoneLogin, clean_server_url, clean_token, diagnose, find_home_assistants,
-    local_ip_towards, probe, unique_token_name,
+    Diagnosis, Finding, KodiLogin, LoginError, PhoneLogin, TokenError, clean_server_url, clean_token, diagnose,
+    find_home_assistants, list_kodi_logins, local_ip_towards, probe, remove_logins, unique_token_name,
 )
+from lib.homeassistant._websocket import WebSocketError
 from lib.kodi import KodiLogLevel
 from ._kodi_adapter import _HomeAssistantWeatherPluginStrings as Messages
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter
@@ -57,6 +58,17 @@ class Texts(IntEnum):
     PAGE_CONTINUE = 30333
     TYPE_ADDRESS = 30334
     USE_FOR_KODI_WEATHER = 30335
+    TIDY_QUESTION = 30336
+    OLD_LOGINS = 30337
+    KEEP_THEM = 30338
+    REMOVE = 30339
+    WHICH_TO_REMOVE = 30350
+    THIS_KODI = 30351
+    OLDER_VERSION = 30352
+    CREATED = 30353
+    LAST_USED = 30354
+    NO_OLD_LOGINS = 30355
+    REMOVED = 30356
 
 
 _FINDING_MESSAGES = {
@@ -161,7 +173,8 @@ class SetupWizard:
 
     def change_something(self, result: Diagnosis) -> bool:
         choice = self.dialog.select(self.text(Texts.ALL_GOOD_CHANGE), [
-            self.text(Texts.OTHER_HA), self.text(Texts.OTHER_WEATHER), self.text(Texts.LOG_IN_AGAIN)])
+            self.text(Texts.OTHER_HA), self.text(Texts.OTHER_WEATHER), self.text(Texts.LOG_IN_AGAIN),
+            self.text(Texts.OLD_LOGINS)])
         if choice == 0:
             return self.find_home_assistant(always_ask=True) and self.repair(self.check())
         if choice == 1:
@@ -170,6 +183,9 @@ class SetupWizard:
             return self.repair(self.check())
         if choice == 2:
             return self.log_in(result.url) and self.repair(self.check())
+        if choice == 3:
+            self.manage_old_logins(result)
+            return True
         return True     # Back: nothing to change
 
     def finish(self, result: Diagnosis) -> None:
@@ -243,6 +259,7 @@ class SetupWizard:
             token = (self.token_from_phone, self.token_typed, self.token_from_file)[choice](url)
             if token:
                 self.kodi.set_home_assistant_token(token)
+                self.offer_to_tidy(url, token)
                 return True
 
     def _phone_address(self, url: str) -> str:
@@ -254,7 +271,8 @@ class SetupWizard:
 
     def token_from_phone(self, url: str) -> Optional[str]:
         login = PhoneLogin(
-            url, self._phone_address(url), unique_token_name(xbmc.getInfoLabel("System.FriendlyName")),
+            url, self._phone_address(url),
+            unique_token_name(xbmc.getInfoLabel("System.FriendlyName"), self.kodi.installation_tags()[0]),
             check_ssl=self.kodi.get_check_ssl,
             texts={"page_title": self.kodi.addon_name, "done": self.text(Texts.PAGE_DONE),
                    "failed": self.text(Texts.PAGE_FAILED), "stale": self.text(Texts.PAGE_STALE),
@@ -300,6 +318,75 @@ class SetupWizard:
             self.tell(Texts.EMPTY_FILE)
             return None
         return token
+
+    # -- old logins ------------------------------------------------------------------------------
+    def _yesno_default_no(self, message: str, no_label: str, yes_label: str) -> bool:
+        try:        # Kodi 20+: say it explicitly. Kodi 19 focuses "No" by itself.
+            return self.dialog.yesno(self.kodi.addon_name, message, nolabel=no_label, yeslabel=yes_label,
+                                     defaultbutton=xbmcgui.DLG_YESNO_NO_BTN)
+        except (TypeError, AttributeError):
+            return self.dialog.yesno(self.kodi.addon_name, message, nolabel=no_label, yeslabel=yes_label)
+
+    def _kodi_logins(self, url: str, token: str):
+        try:
+            return list_kodi_logins(url, token, self.kodi.get_check_ssl)
+        except (TokenError, WebSocketError) as e:
+            self.kodi.log("Couldn't list the Kodi logins: %s" % e, level=KodiLogLevel.WARNING)
+            return None
+
+    def _remove(self, url: str, token: str, logins) -> None:
+        try:
+            removed = remove_logins(url, token, [login.id for login in logins], self.kodi.get_check_ssl)
+        except (TokenError, WebSocketError) as e:
+            self.kodi.log("Couldn't remove old logins: %s" % e, level=KodiLogLevel.WARNING)
+            return
+        self.kodi.log("Removed %d old logins" % removed, level=KodiLogLevel.INFO)
+        xbmcgui.Dialog().notification(self.kodi.addon_name, self.text(Texts.REMOVED, removed),
+                                      xbmcgui.NOTIFICATION_INFO)
+
+    def offer_to_tidy(self, url: str, token: str) -> None:
+        """After a login: offer to remove THIS Kodi's older logins - certainly unused, as a Kodi only
+        uses one at a time. Never other Kodis' logins, never hand-made tokens. Default: keep."""
+        _, my_tags = self.kodi.installation_tags()
+        logins = self._kodi_logins(url, token) or []
+        older = [login for login in logins if login.tag in my_tags and not login.current]
+        if older and self._yesno_default_no(self.text(Texts.TIDY_QUESTION, len(older)),
+                                            no_label=self.text(Texts.KEEP_THEM), yes_label=self.text(Texts.REMOVE)):
+            self._remove(url, token, older)
+
+    def _login_label(self, login: KodiLogin, my_tags, with_last_use: bool) -> str:
+        if login.tag in my_tags:
+            who = "%s (%s)" % (login.device, self.text(Texts.THIS_KODI))
+        elif login.tag:
+            who = "%s (#%s)" % (login.device, login.tag)
+        else:
+            who = "%s (%s)" % (login.device, self.text(Texts.OLDER_VERSION))
+        parts = [who, self.text(Texts.CREATED, login.created[:10])]
+        if with_last_use and login.last_used:
+            parts.append(self.text(Texts.LAST_USED, str(login.last_used)[:10]))
+        return " · ".join(parts)
+
+    def manage_old_logins(self, result: Diagnosis) -> None:
+        """Every login this add-on ever made on this HA, except the one in use. Nothing preselected,
+        only what's ticked is removed."""
+        token = self.kodi.home_assistant_token
+        logins = self._kodi_logins(result.url, token)
+        if logins is None:
+            self.tell(Messages.HOMEASSISTANT_UNEXPECTED_RESPONSE)
+            return
+        others = [login for login in logins if not login.current]
+        if not others:
+            self.tell(Texts.NO_OLD_LOGINS)
+            return
+        _, my_tags = self.kodi.installation_tags()
+        try:        # HA records when long-lived tokens were last used only since 2026.12
+            with_last_use = tuple(int(x) for x in result.ha_version.split(".")[:2]) >= (2026, 12)
+        except ValueError:
+            with_last_use = False
+        chosen = self.dialog.multiselect(self.text(Texts.WHICH_TO_REMOVE),
+                                         [self._login_label(login, my_tags, with_last_use) for login in others])
+        if chosen:
+            self._remove(result.url, token, [others[i] for i in chosen])
 
     # -- step: which weather ---------------------------------------------------------------------
     def pick_weather(self, result: Diagnosis, always_ask: bool = False) -> Optional[str]:

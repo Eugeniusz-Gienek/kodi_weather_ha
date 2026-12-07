@@ -95,11 +95,26 @@ class FakeHA:
         self.revoked = []
         self.ws_ping_first = False      # send a ping before answering, like a real server may
         self.ws_padding = 0             # make websocket answers this much longer (tests 16/64 bit lengths)
+        # every long-lived token HA knows: token -> {id, client_name, created_at, last_used_at}
+        self.token_info = {self.token: {"id": "rt-main", "client_name": "My scripts",
+                                        "created_at": "2025-01-01T10:00:00+00:00", "last_used_at": None}}
         self.config = {"location_name": "Home", "version": "2026.12.1", "latitude": 52.23, "longitude": 21.01,
                        "time_zone": "Europe/Warsaw", "unit_system": {"temperature": "°C"}}
 
+    def add_kodi_login(self, client_name, created_at="2026-12-01T10:00:00+00:00"):
+        """A login some Kodi made earlier; returns its token."""
+        token = "eyJllat." + secrets.token_hex(24)
+        self.extra_tokens.add(token)
+        self.token_info[token] = {"id": "rt-" + secrets.token_hex(4), "client_name": client_name,
+                                  "created_at": created_at, "last_used_at": None}
+        return token
+
+    def kodi_login_names(self):
+        return sorted(i["client_name"] for t, i in self.token_info.items() if t != self.token)
+
     def valid_token(self, token):
-        return token == self.token or token in self.extra_tokens or token in self.access_tokens
+        return (token == self.token and token in self.token_info) or token in self.extra_tokens \
+            or token in self.access_tokens
 
     # -- server plumbing -------------------------------------------------
     def start(self):
@@ -264,6 +279,7 @@ class FakeHA:
                     self._ws_send_json({"type": "auth_invalid", "message": "Invalid access token or password"})
                     return
                 self._ws_send_json({"type": "auth_ok", "ha_version": fake.config["version"]})
+                connection_token = hello.get("access_token")
                 while True:
                     msg = self._ws_recv_json()
                     if msg is None:
@@ -278,11 +294,28 @@ class FakeHA:
                                                 "error": {"code": "unknown_error",
                                                           "message": "Client name %s already exists" % name}})
                         else:
-                            token = "eyJllat." + secrets.token_hex(24)
-                            fake.extra_tokens.add(token)
+                            token = fake.add_kodi_login(name, created_at="2026-12-07T10:00:00+00:00")
                             fake.created_tokens.append((name, msg["lifespan"]))
                             self._ws_send_json({"id": msg.get("id"), "type": "result", "success": True,
                                                 "result": token})
+                    elif msg.get("type") == "auth/refresh_tokens":
+                        listed = [dict(info, type="long_lived_access_token", is_current=(token == connection_token),
+                                       client_id=None, client_icon=None, expire_at=None, last_used_ip=None,
+                                       auth_provider_type="homeassistant")
+                                  for token, info in fake.token_info.items()]
+                        listed.append({"id": "rt-browser", "client_name": None, "type": "normal",
+                                       "client_id": "http://192.168.0.67:8123/", "is_current": False,
+                                       "created_at": "2026-11-01T10:00:00+00:00", "last_used_at": None})
+                        self._ws_send_json({"id": msg.get("id"), "type": "result", "success": True, "result": listed})
+                    elif msg.get("type") == "auth/delete_refresh_token":
+                        found = [t for t, i in fake.token_info.items() if i["id"] == msg.get("refresh_token_id")]
+                        if not found:
+                            self._ws_send_json({"id": msg.get("id"), "type": "result", "success": False,
+                                                "error": {"code": "invalid_token_id", "message": "Received invalid token"}})
+                        else:
+                            fake.token_info.pop(found[0])
+                            fake.extra_tokens.discard(found[0])
+                            self._ws_send_json({"id": msg.get("id"), "type": "result", "success": True, "result": {}})
                     else:
                         self._ws_send_json({"id": msg.get("id"), "type": "result", "success": False,
                                             "error": {"code": "unknown_command", "message": "Unknown command."}})

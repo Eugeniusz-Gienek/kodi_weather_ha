@@ -4,6 +4,7 @@ import threading
 
 NOTIFICATION_INFO, NOTIFICATION_WARNING, NOTIFICATION_ERROR = "info", "warning", "error"
 INPUT_ALPHANUM, ALPHANUM_HIDE_INPUT = 0, 2
+DLG_YESNO_NO_BTN, DLG_YESNO_YES_BTN = 10, 11
 
 WINDOWS = {}
 NOTIFICATIONS = []
@@ -12,6 +13,7 @@ NOTIFICATIONS = []
 ANSWERS = collections.deque()
 ASKED = []                  # (method, heading/text) of every question, in order
 MODAL_HOOK = []             # [function(window)] run in a thread when a WindowDialog goes modal
+YESNO_OPTIONS = []          # labels / default button of every yes-no question
 
 
 def reset():
@@ -19,6 +21,7 @@ def reset():
     del NOTIFICATIONS[:]
     ANSWERS.clear()
     del ASKED[:]
+    del YESNO_OPTIONS[:]
     del MODAL_HOOK[:]
 
 
@@ -58,8 +61,14 @@ class Dialog:
         ASKED.append(("ok", message))       # nothing to answer, just remembered for the test
         return True
 
-    def yesno(self, heading, message, *args, **kwargs):
+    def yesno(self, heading, message, nolabel="", yeslabel="", autoclose=0, defaultbutton=DLG_YESNO_NO_BTN):
+        YESNO_OPTIONS.append({"nolabel": nolabel, "yeslabel": yeslabel, "defaultbutton": defaultbutton})
         return _answer("yesno", message)
+
+    def multiselect(self, heading, options, autoclose=0, preselect=None, useDetails=False):
+        if preselect:
+            raise AssertionError("nothing may be preselected")
+        return _answer("multiselect", heading, list(options))
 
     def select(self, heading, items, *args, **kwargs):
         return _answer("select", heading, list(items))

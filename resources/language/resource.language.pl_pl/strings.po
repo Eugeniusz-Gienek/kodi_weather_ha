@@ -308,3 +308,47 @@ msgstr "Wpiszę adres sam"
 msgctxt "#30335"
 msgid "Use Home Assistant for the weather in Kodi?"
 msgstr "Używać Home Assistanta jako pogody w Kodi?"
+
+msgctxt "#30336"
+msgid "Home Assistant still has older logins of this Kodi that aren't used any more (%d). Removing them is tidier and a little safer - the weather keeps working either way."
+msgstr "Home Assistant wciąż ma starsze, nieużywane już logowania tego Kodi (%d). Usunięcie ich to porządek i odrobina bezpieczeństwa - pogoda działa tak czy inaczej."
+
+msgctxt "#30337"
+msgid "Old Kodi logins"
+msgstr "Stare logowania Kodi"
+
+msgctxt "#30338"
+msgid "Keep them"
+msgstr "Zostaw"
+
+msgctxt "#30339"
+msgid "Remove"
+msgstr "Usuń"
+
+msgctxt "#30350"
+msgid "Remove which logins? Only ticked ones are removed."
+msgstr "Które logowania usunąć? Usunięte zostaną tylko zaznaczone."
+
+msgctxt "#30351"
+msgid "this Kodi"
+msgstr "to Kodi"
+
+msgctxt "#30352"
+msgid "older add-on version"
+msgstr "starsza wersja dodatku"
+
+msgctxt "#30353"
+msgid "created %s"
+msgstr "utworzone %s"
+
+msgctxt "#30354"
+msgid "last used %s"
+msgstr "ostatnio użyte %s"
+
+msgctxt "#30355"
+msgid "No old Kodi logins - nothing to tidy up."
+msgstr "Brak starych logowań Kodi - nie ma czego sprzątać."
+
+msgctxt "#30356"
+msgid "Old logins removed: %d"
+msgstr "Usunięte stare logowania: %d"

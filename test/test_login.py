@@ -157,7 +157,7 @@ class TestHttpsWithOwnCertificate(unittest.TestCase):
 
 class TestHelpers(unittest.TestCase):
     def test_token_name(self):
-        self.assertEqual(unique_token_name("Living  room\nKodi", datetime(2026, 12, 6, 22, 40)),
+        self.assertEqual(unique_token_name("Living  room\nKodi", now=datetime(2026, 12, 6, 22, 40)),
                          "Kodi weather · Living room Kodi · 2026-12-06 22:40")
         self.assertIn("· Kodi ·", unique_token_name(""))
 

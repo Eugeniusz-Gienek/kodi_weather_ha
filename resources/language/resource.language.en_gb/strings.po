@@ -308,3 +308,47 @@ msgstr ""
 msgctxt "#30335"
 msgid "Use Home Assistant for the weather in Kodi?"
 msgstr ""
+
+msgctxt "#30336"
+msgid "Home Assistant still has older logins of this Kodi that aren't used any more (%d). Removing them is tidier and a little safer - the weather keeps working either way."
+msgstr ""
+
+msgctxt "#30337"
+msgid "Old Kodi logins"
+msgstr ""
+
+msgctxt "#30338"
+msgid "Keep them"
+msgstr ""
+
+msgctxt "#30339"
+msgid "Remove"
+msgstr ""
+
+msgctxt "#30350"
+msgid "Remove which logins? Only ticked ones are removed."
+msgstr ""
+
+msgctxt "#30351"
+msgid "this Kodi"
+msgstr ""
+
+msgctxt "#30352"
+msgid "older add-on version"
+msgstr ""
+
+msgctxt "#30353"
+msgid "created %s"
+msgstr ""
+
+msgctxt "#30354"
+msgid "last used %s"
+msgstr ""
+
+msgctxt "#30355"
+msgid "No old Kodi logins - nothing to tidy up."
+msgstr ""
+
+msgctxt "#30356"
+msgid "Old logins removed: %d"
+msgstr ""

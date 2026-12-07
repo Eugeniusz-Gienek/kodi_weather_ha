@@ -1,9 +1,12 @@
+import hashlib
 import json
 import os.path
+import secrets
 import time
+import xml.etree.ElementTree as ElementTree
 from abc import abstractmethod
 from datetime import datetime, timezone
-from typing import Dict, Type, Union
+from typing import Dict, List, Tuple, Type, Union
 
 import xbmc
 import xbmcaddon
@@ -123,6 +126,47 @@ class KodiWeatherPluginAdapter:
         if self.weather_provider == self.addon_id:
             self._set_weather_provider("")
         return self._set_weather_provider(self.addon_id)
+
+    # -- which Kodi is this? -------------------------------------------------------------------
+    _INSTALLATION_FILE = "installation.json"
+
+    @staticmethod
+    def _kodi_device_uuid() -> str:
+        """Kodi's own installation UUID (made once on first start, kept in its settings - not in any
+        add-on's folders). Hidden from JSON-RPC, so it's read from Kodi's settings file."""
+        for place in ("special://profile/guisettings.xml", "special://masterprofile/guisettings.xml"):
+            try:
+                root = ElementTree.parse(xbmcvfs.translatePath(place)).getroot()
+            except (OSError, ElementTree.ParseError):
+                continue
+            for setting in root.iter("setting"):
+                if setting.get("id") == "services.deviceuuid" and (setting.text or "").strip():
+                    return setting.text.strip()
+        return ""
+
+    def installation_tags(self) -> Tuple[str, List[str]]:
+        """(tag for new logins, every tag this Kodi has used). The tag is a short hash of Kodi's UUID,
+        so it survives removing the add-on and its data; if Kodi hasn't written its UUID yet, a random
+        tag kept in the add-on's data folder stands in. All tags ever used count as 'this Kodi'."""
+        path = self._profile_path(self._INSTALLATION_FILE)
+        try:
+            with open(path, encoding="utf-8") as f:
+                tags = [t for t in json.load(f).get("tags", []) if isinstance(t, str) and t]
+        except (OSError, ValueError, AttributeError):
+            tags = []
+        uuid = self._kodi_device_uuid()
+        if uuid:
+            current = hashlib.sha256(uuid.encode("utf-8")).hexdigest()[:6]   # the real UUID never leaves Kodi
+        else:
+            current = tags[0] if tags else secrets.token_hex(3)
+        if current not in tags:
+            tags.append(current)
+            try:
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"tags": tags}, f)
+            except OSError as e:
+                self.log(message=f"Could not save the installation tag: {e}", level=KodiLogLevel.WARNING)
+        return current, tags
 
     @property
     def addon_name(self) -> str:

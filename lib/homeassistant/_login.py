@@ -14,6 +14,7 @@ import base64
 import hashlib
 import html
 import os
+import re
 import secrets
 import socket
 import threading
@@ -22,7 +23,7 @@ import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Optional, Tuple
 
 import requests
 
@@ -74,11 +75,26 @@ def local_ip_towards(host: str) -> Optional[str]:
     return None
 
 
-def unique_token_name(device: str, now: Optional[datetime] = None) -> str:
-    """HA refuses two long-lived tokens with the same name for one user, so the time goes in."""
+TOKEN_NAME_PREFIX = "Kodi weather · "
+_TOKEN_NAME = re.compile(
+    r"^Kodi weather · (?P<device>.*?)(?: · #(?P<tag>[0-9a-f]{4,16}))? · "
+    r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?: \(\d+\))?$")
+
+
+def unique_token_name(device: str, tag: str = "", now: Optional[datetime] = None) -> str:
+    """'Kodi weather · <device> · #<installation tag> · <date>'. The tag tells this Kodi's logins from
+    other Kodis' (device names are often all 'LibreELEC'); the time is in because HA refuses two
+    long-lived tokens with the same name for one user."""
     now = now or datetime.now()
-    device = " ".join((device or "").split())[:40] or "Kodi"
-    return "Kodi weather · %s · %s" % (device, now.strftime("%Y-%m-%d %H:%M"))
+    device = " ".join((device or "").replace("·", " ").split())[:40] or "Kodi"
+    middle = "%s · #%s" % (device, tag) if tag else device
+    return "%s%s · %s" % (TOKEN_NAME_PREFIX, middle, now.strftime("%Y-%m-%d %H:%M"))
+
+
+def parse_token_name(name) -> Optional[Tuple[str, str]]:
+    """(device, tag) for names this add-on made (tag '' from older versions), None for anything else."""
+    match = _TOKEN_NAME.match(name) if isinstance(name, str) else None
+    return (match.group("device"), match.group("tag") or "") if match else None
 
 
 def ca_bundle() -> str:
