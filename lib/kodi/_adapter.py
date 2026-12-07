@@ -319,6 +319,12 @@ class KodiWeatherPluginAdapter:
             return 0.0
 
     @staticmethod
+    def settings_dialog_open() -> bool:
+        """An open settings dialog writes its own copy of the values back when it's closed -
+        anything saved meanwhile would be lost."""
+        return xbmc.getCondVisibility("Window.IsActive(addonsettings)")
+
+    @staticmethod
     def kodi_is_idle(idle_seconds: int = 10) -> bool:
         """Nobody is watching or doing anything: the home screen, no playback, no dialog, no screensaver,
         and the remote untouched for a few seconds. The only good moment for a question."""

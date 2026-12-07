@@ -305,6 +305,15 @@ class TestWhatStartsACheck(ServiceTestCase):
         self.assertFalse(self.checks_after(self.service.settings_changed), "setup saves as it goes")
         self.assertTrue(self.checks_after(lambda: home.clearProperty("weather.ha.setup_open")))
 
+    def test_not_while_a_settings_dialog_is_open(self):
+        self.start(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name"))
+        xbmc.STATE["conditions"].add("Window.IsActive(addonsettings)")
+        self.run_for(10 * 60)
+        self.assertEqual(self.ha.hits, [])
+        xbmc.STATE["conditions"].discard("Window.IsActive(addonsettings)")
+        self.run_for(5)
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
+
     def test_nothing_new(self):
         self.start(**self.ok_settings())
         self.run_for(35)

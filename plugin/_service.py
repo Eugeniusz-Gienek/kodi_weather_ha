@@ -120,8 +120,8 @@ class WeatherService:
         if update_problem > self.update_problem_seen:
             self.update_problem_seen = update_problem
             self.next_check = min(self.next_check, now)
-        if now >= self.next_check:
-            self.check(now)
+        if now >= self.next_check and not self.kodi.settings_dialog_open():
+            self.check(now)             # (a quiet fix saved now would be undone by the settings dialog)
         if self.question is not None and self.question not in self.asked and self.kodi.kodi_is_idle():
             self.ask(self.question)
 
