@@ -110,6 +110,7 @@ class PhoneLogin:
         self._finished = threading.Event()
         self._lock = threading.Lock()
         self._server = None
+        self._thread = None
         self._bound_port = port
 
     # -- addresses -----------------------------------------------------------------------------
@@ -187,7 +188,8 @@ class PhoneLogin:
             raise
         self._server.daemon_threads = True
         self._bound_port = self._server.server_port
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
         return self.phone_url
 
     def wait(self, should_stop: Optional[Callable[[], bool]] = None, timeout: float = 600,
@@ -205,14 +207,12 @@ class PhoneLogin:
             self.close()
 
     def close(self) -> None:
+        # Synchronous, so no thread is left behind when the script ends (Kodi waits for those).
+        # Safe from request handler threads too: serve_forever runs in its own thread.
         server, self._server = self._server, None
         if server is not None:
-            threading.Thread(target=self._shutdown, args=(server,), daemon=True).start()
-
-    @staticmethod
-    def _shutdown(server) -> None:
-        server.shutdown()
-        server.server_close()
+            server.shutdown()
+            server.server_close()
 
     def _finish(self, outcome: LoginOutcome) -> LoginOutcome:
         with self._lock:

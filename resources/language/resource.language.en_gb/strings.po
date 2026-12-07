@@ -206,11 +206,11 @@ msgid "Load the token from a file"
 msgstr ""
 
 msgctxt "#30310"
-msgid "Scan this with your phone"
+msgid "Scan this with your phone's camera"
 msgstr ""
 
 msgctxt "#30311"
-msgid "Then log in to Home Assistant as usual."
+msgid "Use the camera app or any QR code reader - not the Kodi remote app. Then log in to Home Assistant as usual."
 msgstr ""
 
 msgctxt "#30312"
@@ -303,4 +303,8 @@ msgstr ""
 
 msgctxt "#30334"
 msgid "Type the address myself"
+msgstr ""
+
+msgctxt "#30335"
+msgid "Use Home Assistant for the weather in Kodi?"
 msgstr ""

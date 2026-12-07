@@ -20,6 +20,9 @@ def reset():
     del WAITS[:]
     STATE.clear()
     STATE.update({"playing_video": False})
+    CORE_SETTINGS.clear()
+    CORE_SETTINGS.update({"weather.addon": "weather.ha"})
+    del SETTING_CHANGES[:]
 
 
 def log(msg, level=LOGDEBUG):
@@ -40,6 +43,24 @@ def executebuiltin(function, wait=False):
 
 def getCondVisibility(condition):
     return False
+
+
+CORE_SETTINGS = {}
+SETTING_CHANGES = []        # (setting, value) for every change, in order
+
+
+def executeJSONRPC(request):
+    import json
+    call = json.loads(request)
+    params = call.get("params", {})
+    if call["method"] == "Settings.GetSettingValue":
+        return json.dumps({"id": 1, "jsonrpc": "2.0", "result": {"value": CORE_SETTINGS.get(params["setting"], "")}})
+    if call["method"] == "Settings.SetSettingValue":
+        if CORE_SETTINGS.get(params["setting"]) != params["value"]:
+            SETTING_CHANGES.append((params["setting"], params["value"]))   # Kodi only reacts to real changes
+        CORE_SETTINGS[params["setting"]] = params["value"]
+        return json.dumps({"id": 1, "jsonrpc": "2.0", "result": True})
+    return json.dumps({"id": 1, "jsonrpc": "2.0", "error": {"code": -32601, "message": "Method not found."}})
 
 
 def getIPAddress():

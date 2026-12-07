@@ -43,16 +43,17 @@ class SetupTestCase(unittest.TestCase):
     def tearDown(self):
         self.ha.stop()
 
-    def start(self, answers=(), modal=None, **settings):
+    def start(self, answers=(), modal=None, provider="weather.ha", **settings):
         xbmc.reset()
         xbmcgui.reset()
         xbmcaddon.reset(**settings)
+        xbmc.CORE_SETTINGS["weather.addon"] = provider       # Kodi's Settings > Services > Weather
         xbmcgui.ANSWERS.extend(answers)
         if modal:
             xbmcgui.MODAL_HOOK.append(modal)
 
-    def run_wizard(self, answers=(), modal=None, **settings):
-        self.start(answers, modal, **settings)
+    def run_wizard(self, answers=(), modal=None, provider="weather.ha", **settings):
+        self.start(answers, modal, provider, **settings)
         from plugin._setup import SetupWizard
         done = SetupWizard().run()
         self.assertEqual(list(xbmcgui.ANSWERS), [], "the wizard didn't ask everything the test expected")
@@ -80,7 +81,8 @@ class TestFreshSetup(SetupTestCase):
         self.assertIn(self.settings["ha_key"], self.ha.extra_tokens)
         self.assertEqual(self.ha.created_tokens[0][0].split(" · ")[1], "Kitchen")   # device name in token name
         self.assertEqual(self.settings["loc_title"], "Home")             # HA's own name for the place
-        self.assertIn("Weather.Refresh", xbmc.BUILTINS)
+        # Kodi only re-fetches when its weather provider setting really changes: off and on again
+        self.assertEqual(xbmc.SETTING_CHANGES, [("weather.addon", ""), ("weather.addon", "weather.ha")])
         self.assertIn("Dialog.Close(addonsettings,true)", xbmc.BUILTINS)
         self.assertEqual(xbmcgui.NOTIFICATIONS, ["addon#30327"])
         self.assertEqual([a[1] for a in self.asked()], ["addon#30306"])  # ONE question: how to log in
@@ -113,6 +115,18 @@ class TestFreshSetup(SetupTestCase):
         self.assertIn(("ok", "addon#30021"), self.asked())        # "can't reach" between the two tries
         self.assertEqual(self.settings["ha_server"], self.ha.url)
 
+    def test_no_weather_provider_chosen_yet_becomes_this_one_silently(self):
+        self.run_wizard(answers=[("select", 1), ("input", self.ha.token)], provider="")
+        self.assertEqual(xbmc.SETTING_CHANGES, [("weather.addon", "weather.ha")])
+        self.assertEqual(self.asked("yesno"), [])
+
+    def test_another_weather_provider_is_only_replaced_when_the_user_agrees(self):
+        self.run_wizard(answers=[("select", 1), ("input", self.ha.token), ("yesno", True)], provider="weather.multi")
+        self.assertEqual(xbmc.CORE_SETTINGS["weather.addon"], "weather.ha")
+        self.run_wizard(answers=[("select", 1), ("input", self.ha.token), ("yesno", False)], provider="weather.multi")
+        self.assertEqual(xbmc.CORE_SETTINGS["weather.addon"], "weather.multi")
+        self.assertEqual(xbmcgui.NOTIFICATIONS, [])          # no "weather on its way" - it isn't
+
     def test_typed_token(self):
         self.run_wizard(answers=[("select", 1), ("input", "  Bearer %s\n" % self.ha.token)])
         self.assertEqual(self.settings["ha_key"], self.ha.token)
@@ -141,7 +155,7 @@ class TestRepairs(SetupTestCase):
     def test_everything_works_and_nothing_to_change(self):
         self.assertTrue(self.run_wizard(answers=[("select", -1)], **self.configured()))
         self.assertEqual(self.asked()[0][1], "addon#30317")
-        self.assertNotIn("Weather.Refresh", xbmc.BUILTINS)
+        self.assertEqual(xbmc.SETTING_CHANGES, [])
 
     def test_renamed_entity_with_no_real_choice_is_fixed_silently(self):
         self.run_wizard(**self.configured(ha_weather_forecast_entity_id="weather.old_name"))

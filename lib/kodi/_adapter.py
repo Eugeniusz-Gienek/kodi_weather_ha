@@ -95,6 +95,36 @@ class KodiWeatherPluginAdapter:
         return text
 
     @property
+    def addon_id(self) -> str:
+        return self.__addon_id
+
+    @staticmethod
+    def _jsonrpc(method: str, params: dict) -> dict:
+        answer = xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}))
+        try:
+            return json.loads(answer)
+        except (TypeError, ValueError):
+            return {}
+
+    @property
+    def weather_provider(self) -> str:
+        """Which add-on Kodi uses for its weather (Settings > Services > Weather), '' if none."""
+        result = self._jsonrpc("Settings.GetSettingValue", {"setting": "weather.addon"}).get("result")
+        return (result or {}).get("value") or "" if isinstance(result, dict) else ""
+
+    def _set_weather_provider(self, addon_id: str) -> bool:
+        result = self._jsonrpc("Settings.SetSettingValue", {"setting": "weather.addon", "value": addon_id})
+        return result.get("result") is True
+
+    def become_weather_provider_and_refresh(self) -> bool:
+        """Makes Kodi use this add-on for its weather and fetch it NOW. Kodi only re-fetches by itself
+        every 30 minutes, and its Weather.Refresh builtin does nothing until the weather window was
+        opened once - but changing this setting always makes it refresh."""
+        if self.weather_provider == self.addon_id:
+            self._set_weather_provider("")
+        return self._set_weather_provider(self.addon_id)
+
+    @property
     def addon_name(self) -> str:
         return self._kodi_addon.getAddonInfo(id=_KodiMagicValues.ADDON_INFO_NAME_ID)
 

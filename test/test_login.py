@@ -79,6 +79,7 @@ class TestHappyLogin(LoginTestCase):
 
     def test_nothing_stays_open_after_success(self):
         self.run_login()
+        self.assertFalse(self.login._thread.is_alive())     # Kodi waits for leftover threads at script end
         time.sleep(0.5)
         with self.assertRaises(requests.exceptions.ConnectionError):
             self.phone_opens()

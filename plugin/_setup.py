@@ -56,6 +56,7 @@ class Texts(IntEnum):
     PAGE_STALE = 30332
     PAGE_CONTINUE = 30333
     TYPE_ADDRESS = 30334
+    USE_FOR_KODI_WEATHER = 30335
 
 
 _FINDING_MESSAGES = {
@@ -171,7 +172,12 @@ class SetupWizard:
         if result.location_name and self.kodi.location_title in ("", self.kodi.DEFAULT_LOCATION_TITLE):
             self.kodi.set_location_title(result.location_name)     # "Dom" says more than "Home Assistant"
         self.kodi.problem_solved()
-        xbmc.executebuiltin("Weather.Refresh")
+        provider = self.kodi.weather_provider
+        if provider and provider != self.kodi.addon_id:
+            # they use another weather add-on in Kodi; ask before replacing it
+            if not self.dialog.yesno(self.kodi.addon_name, self.text(Texts.USE_FOR_KODI_WEATHER)):
+                return
+        self.kodi.become_weather_provider_and_refresh()
         xbmcgui.Dialog().notification(self.kodi.addon_name, self.text(Texts.ALL_SET), xbmcgui.NOTIFICATION_INFO)
 
     # -- step: which Home Assistant -----------------------------------------------------------
