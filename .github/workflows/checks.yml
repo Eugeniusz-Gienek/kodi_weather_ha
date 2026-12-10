@@ -1,0 +1,49 @@
+# On every push and pull request:
+# - Kodi's own add-on checker, on exactly what a release contains (git archive)
+# - the tests, on Python 3.8 (what Kodi 19 has) and on a current Python
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  addon-checker:
+    name: Kodi add-on checker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the checker
+        run: pip install kodi-addon-checker
+      - name: Unpack what a release contains
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/weather.ha"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/release/weather.ha"
+      - name: Check it (matrix = Kodi 19 and newer)
+        working-directory: ${{ runner.temp }}/release
+        run: kodi-addon-checker --branch matrix weather.ha
+
+  tests:
+    name: Tests on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    container: python:${{ matrix.python }}-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.8"     # Kodi 19, with the requests/urllib3 of its script.module.requests
+            packages: requests==2.27.1 urllib3==1.26.20
+          - python: "3.13"
+            packages: requests
+    steps:
+      - name: Tools the tests use
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git openssl
+      - uses: actions/checkout@v6
+      - name: Install requests
+        run: pip install --quiet ${{ matrix.packages }}
+      - name: Run the tests
+        working-directory: test
+        run: python -W ignore -m unittest discover -p "test_*.py"
