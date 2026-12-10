@@ -1,3 +1,8 @@
+0.0.7.1 Beta
+
+- installs on Kodi 19 now - addon.xml asked for Kodi 20 by mistake
+- passes Kodi's add-on checker, which now runs on every push together with the tests
+
 0.0.7.0 Beta
 
 No more copying tokens around, and the add-on looks after itself now.
