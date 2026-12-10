@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addon id="weather.ha" name="Home Assistant Weather" version="0.0.7.0" provider-name="eugeniusz.gienek">
     <requires>
-        <import addon="xbmc.python" version="3.0.1"/>
+        <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests" version="2.27.1"/>
     </requires>
     <extension point="xbmc.python.weather" library="default.py"/>
-    <extension point="xbmc.service" library="service.py" start="login"/>
+    <extension point="xbmc.service" library="service.py"/>
     <extension point="xbmc.addon.metadata">
         <summary lang="en_GB">Weather forecast from Home Assistant</summary>
         <description lang="en_GB">Weather forecast provided by Your Home Assistant server</description>
