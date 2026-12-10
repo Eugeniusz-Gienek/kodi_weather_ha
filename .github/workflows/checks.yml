@@ -1,6 +1,7 @@
 # On every push and pull request:
-# - Kodi's own add-on checker, on exactly what a release contains (git archive)
-# - the tests, on Python 3.8 (what Kodi 19 has) and on a current Python
+# - Kodi's own add-on checker, on exactly what a release contains (git archive), for the oldest
+#   Kodi it supports (matrix = 19), the branch it's submitted to (omega = 21) and the next one
+# - the tests, on Python 3.8 (Kodi 19) and Python 3.14 (Kodi 22)
 name: Checks
 
 on:
@@ -9,8 +10,12 @@ on:
 
 jobs:
   addon-checker:
-    name: Kodi add-on checker
+    name: Kodi add-on checker (${{ matrix.branch }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [matrix, omega, piers]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -22,9 +27,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/release/weather.ha"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/release/weather.ha"
-      - name: Check it (matrix = Kodi 19 and newer)
+      - name: Check it
         working-directory: ${{ runner.temp }}/release
-        run: kodi-addon-checker --branch matrix weather.ha
+        run: kodi-addon-checker --branch ${{ matrix.branch }} weather.ha
 
   tests:
     name: Tests on Python ${{ matrix.python }}
@@ -36,7 +41,7 @@ jobs:
         include:
           - python: "3.8"     # Kodi 19, with the requests/urllib3 of its script.module.requests
             packages: requests==2.27.1 urllib3==1.26.20
-          - python: "3.13"
+          - python: "3.14"    # Kodi 22
             packages: requests
     steps:
       - name: Tools the tests use
