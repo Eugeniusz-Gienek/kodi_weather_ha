@@ -1,3 +1,4 @@
+[![Build App](https://github.com/Eugeniusz-Gienek/kodi_weather_ha/actions/workflows/checks.yml/badge.svg)](https://github.com/Eugeniusz-Gienek/kodi_weather_ha/actions/workflows/checks.yml)
 # KODI weather forecast from HomeAssistant
 
 Shows the weather from Your Home Assistant in Kodi. Needs Kodi 19 or newer.
