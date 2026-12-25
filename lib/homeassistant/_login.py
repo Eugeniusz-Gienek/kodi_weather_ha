@@ -230,6 +230,7 @@ class PhoneLogin:
         if server is not None:
             server.shutdown()
             server.server_close()
+            self._thread.join(2)        # shutdown() returns a moment before the thread really ends
 
     def _finish(self, outcome: LoginOutcome) -> LoginOutcome:
         with self._lock:
