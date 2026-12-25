@@ -1,6 +1,6 @@
 import unittest
 
-from lib.homeassistant import clean_server_url, clean_token, clean_entity_id
+from lib.homeassistant import clean_server_url, clean_token, clean_entity_id, hide_tokens
 
 
 class TestCleanServerUrl(unittest.TestCase):
@@ -46,6 +46,21 @@ class TestCleanEntityId(unittest.TestCase):
         self.assertEqual(clean_entity_id("forecast_home", "weather"), "weather.forecast_home")
         self.assertEqual(clean_entity_id("sun", "sun"), "sun.sun")
         self.assertEqual(clean_entity_id("", "sun"), "")
+        self.assertEqual(clean_entity_id("eyJhbGciOiJIUzI1NiJ9.eyJpc3MifQ.abc", "weather"), "")
+
+
+class TestHideTokens(unittest.TestCase):
+    TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhYmMifQ.s-1_g"
+
+    def test_what_gets_hidden(self):
+        self.assertEqual(hide_tokens("got %s here" % self.TOKEN), "got *** here")
+        self.assertEqual(hide_tokens("got " + self.TOKEN[:45]), "got ***")              # cut off
+        self.assertEqual(hide_tokens(self.TOKEN.lower()), "***")
+        self.assertEqual(hide_tokens("pass: some-old-key", "some-old-key"), "pass: ***")
+
+    def test_what_stays(self):
+        for text in ("weather.forecast_home is 'sunny'", "http://eyjafjallajokull.local:8123", "", "x := y"):
+            self.assertEqual(hide_tokens(text, "x"), text)
 
 
 if __name__ == "__main__":

@@ -50,11 +50,14 @@ class NoSecretsTestCase(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def assertNothingLeaked(self, what):
+    def assertNothingLeaked(self, what, may_be_silent=False):
         log = "\n".join(str(message) for _, message in xbmc.LOG).lower()
-        self.assertTrue(log, "nothing was logged at all, so this proves nothing")
-        for secret in (PASSWORD, TOKEN[40:60], TOKEN[-20:]):
-            self.assertNotIn(secret.lower(), log, "%r got into the log" % (what,))
+        self.assertTrue(log or may_be_silent, "nothing was logged at all, so this proves nothing")
+        self.assertNotIn(PASSWORD, log, "%r got into the log" % (what,))
+        # not even a piece of the token (its first part is the same for everybody, so that one doesn't count)
+        token = TOKEN.lower()
+        for start in range(token.index(".") + 1, len(token) - 11):
+            self.assertNotIn(token[start:start + 12], log, "a piece of the token got into the log: %r" % (what,))
 
     def service_looks(self, **settings):
         from plugin._service import WeatherService
@@ -103,10 +106,28 @@ class TestToken(NoSecretsTestCase):
                 self.assertNothingLeaked(token)
 
     def test_server_that_echoes_what_it_got(self):
-        """e.g. the address leads to a debugging page which shows the request's headers"""
-        self.ha.raw["/api"] = (200, "GET /\nAuthorization: Bearer " + TOKEN, "text/plain")
-        run_plugin(ha_server=self.ha.url, ha_key=TOKEN, logEnabled="true", ha_request_attempts="1")
-        self.assertNothingLeaked("echoed token")
+        """e.g. the address leads to a debugging page which shows the request's headers. The log gets only
+        the beginning of such a page, so the cut can fall anywhere in the token."""
+        for before in range(0, 520, 9):
+            text = "x" * before + " Bearer " + TOKEN + " and more " * 60
+            for answer in ((200, text, "text/plain"), (500, text, "text/plain"), (404, {"message": text}, "application/json"),
+                           (200, [text], "application/json"), (200, {"headers": text}, "application/json")):
+                with self.subTest(before=before, status=answer[0], kind=type(answer[1]).__name__):
+                    self.ha.raw["/api"] = answer
+                    run_plugin(ha_server=self.ha.url, ha_key=TOKEN, logEnabled="true", ha_request_attempts="1")
+                    self.assertNothingLeaked("echoed token")
+                    self.service_looks(ha_server=self.ha.url, ha_key=TOKEN)
+                    self.assertNothingLeaked("echoed token, service")
+
+    def test_token_in_the_wrong_field(self):
+        for field in ("ha_weather_forecast_entity_id", "ha_sun_entity_id", "loc_title"):
+            for text in (TOKEN, "Bearer " + TOKEN, "weather." + TOKEN):
+                with self.subTest(field=field, text=text[:12]):
+                    settings = {"ha_server": self.ha.url, "ha_key": self.ha.token, field: text}
+                    run_plugin(logEnabled="true", ha_request_attempts="1", **settings)
+                    self.assertNothingLeaked(field)
+                    self.service_looks(**settings)
+                    self.assertNothingLeaked(field + ", service", may_be_silent=True)   # it's all fine there
 
     def test_token_file_in_another_encoding(self):
         """Windows Notepad's "Unicode" is UTF-16, which can't be read as UTF-8"""

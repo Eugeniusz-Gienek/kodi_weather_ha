@@ -9,6 +9,11 @@ _QUOTES = "\"'`\u201c\u201d\u2018\u2019"
 _HOST_PART = re.compile(r"[\w-]{1,63}\Z")       # one part between the dots, 63 is DNS' own limit
 
 
+# Home Assistant's tokens always start like this; {20,} so that nobody's eyjafjallajokull.local gets hidden
+_TOKEN_SHAPED = re.compile(r"eyJ[\w-]{20,}(?:\.[\w-]*)*", re.IGNORECASE)
+_ENTITY_ID = re.compile(r"\w+\.\w+\Z")
+
+
 def _is_host_name(host: str) -> bool:
     return len(host) <= 253 and all(_HOST_PART.match(part) for part in host.rstrip(".").split("."))
 
@@ -60,4 +65,13 @@ def clean_entity_id(raw: str, domain: str) -> str:
         return ""
     if "." not in entity_id:
         entity_id = "%s.%s" % (domain, entity_id)
-    return entity_id
+    return entity_id if _ENTITY_ID.match(entity_id) else ""     # e.g. a token in the wrong field
+
+
+def hide_tokens(text: str, token: str = "") -> str:
+    """For everything that gets logged: the given token, and whatever looks like one (also only the
+    beginning of it, or one that isn't in the settings) becomes ***."""
+    text = str(text)
+    if len(token) >= 8:
+        text = text.replace(token, "***")
+    return _TOKEN_SHAPED.sub("***", text)

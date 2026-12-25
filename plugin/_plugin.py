@@ -52,7 +52,7 @@ class KodiHomeAssistantWeatherPlugin:
         except RequestError as e:
             self._kodi_adapter.log(
                 message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
-                        f"{(e.body or '')[:300]}",
+                        f"{self._kodi_adapter.without_token(e.body or '')[:300]}",
                 level=KodiLogLevel.ERROR
             )
             message, args = self._message_for_error(e)

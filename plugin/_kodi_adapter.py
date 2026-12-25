@@ -2,7 +2,7 @@ from enum import IntEnum
 
 import xbmc
 
-from lib.homeassistant import clean_server_url, clean_token, clean_entity_id
+from lib.homeassistant import clean_server_url, clean_token, clean_entity_id, hide_tokens
 from lib.homeassistant._http import is_pinned
 from lib.kodi import KodiLogLevel, KodiWeatherPluginAdapter, KodiPluginSetting
 
@@ -136,8 +136,11 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
     def log(self, message: str, level: KodiLogLevel = KodiLogLevel.DEBUG):
         """Safety net: people post their logs publicly, the token never belongs there - e.g. when the
         address leads to a page which shows what it was sent."""
-        token = self.home_assistant_token
-        super().log(str(message).replace(token, "***") if len(token) >= 8 else message, level)
+        super().log(self.without_token(message), level)
+
+    def without_token(self, text: str) -> str:
+        """Use it before cutting a text: what's left of a token after the cut is harder to recognise."""
+        return hide_tokens(text, self.home_assistant_token)
 
     @property
     def home_assistant_token(self) -> str:
