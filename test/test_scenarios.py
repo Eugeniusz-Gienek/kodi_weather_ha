@@ -105,6 +105,9 @@ class TestTokenProblems(ScenarioTestCase):
 
 class TestEntityProblems(ScenarioTestCase):
     def test_entity_not_found_names_it(self):
+        self.ha.entities["weather.other"] = dict(self.ha.entities["weather.forecast_home"], entity_id="weather.other")
+        self.ha.entities["weather.third"] = dict(self.ha.entities["weather.forecast_home"], entity_id="weather.third")
+        del self.ha.entities["weather.forecast_home"]           # two others: which one is up to the user
         r = self.run_ok(ha_weather_forecast_entity_id="weather.home")
         self.assertEqual(r.notifications, ["addon#30025"])
 

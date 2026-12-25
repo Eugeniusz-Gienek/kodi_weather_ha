@@ -73,6 +73,7 @@ class ServiceTestCase(unittest.TestCase):
         while self.clock.now < end:
             self.clock.now += step
             self.service.tick()
+        self.assertEqual(xbmc.SETTING_CHANGES, [], "Kodi's own settings are none of the service's business")
 
     def asked(self):
         return [q for q, _ in self.questions]
@@ -105,7 +106,7 @@ class TestQuietFixes(ServiceTestCase):
         self.run_for(35)
         self.assertEqual(self.settings["ha_server"], self.ha.url)
         self.assertEqual(self.settings["ha_uuid"], "u-dom " + self.ha.url)
-        self.assertEqual(xbmc.SETTING_CHANGES, [("weather.addon", ""), ("weather.addon", "weather.ha")])  # refreshed
+        self.assertIn("Weather.Refresh", xbmc.BUILTINS)
         self.assertEqual((self.questions, xbmcgui.NOTIFICATIONS), ([], []))
 
     def test_never_follows_another_home_assistant(self):
@@ -125,7 +126,7 @@ class TestQuietFixes(ServiceTestCase):
         self.run_for(35)
         self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
         self.assertEqual(self.questions, [])
-        self.assertIn(("weather.addon", "weather.ha"), xbmc.SETTING_CHANGES)
+        self.assertIn("Weather.Refresh", xbmc.BUILTINS)
 
     def test_own_fixes_dont_count_as_the_user_changing_settings(self):
         self.start(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name"))
@@ -143,6 +144,63 @@ class TestQuietFixes(ServiceTestCase):
             self.run_for(35)
             self.assertEqual(self.settings["ha_server"], secure.url)
             self.assertEqual(self.questions, [])
+
+
+class TestWeatherUpdateFixesItself(ServiceTestCase):
+    """A failed weather update repairs what it can and tries again, so Kodi gets the weather from the very
+    update it asked for - without anybody touching Kodi's settings to make it ask again."""
+    def update(self, **settings):
+        result = run_plugin(ha_request_attempts="1", **settings)
+        self.assertIsNone(result.error, result.error)
+        self.assertEqual(xbmc.SETTING_CHANGES, [])
+        self.assertNotIn("Weather.Refresh", xbmc.BUILTINS)
+        return result
+
+    def assertFixed(self, result):
+        self.assertEqual(result.props.get("Weather.IsFetched"), "true")
+        self.assertTrue(result.props["Current.Temperature"])
+        self.assertEqual(result.notifications, [])
+
+    def assertLeftAlone(self, result, setting, value):
+        self.assertEqual(self.settings[setting], value)
+        self.assertNotEqual(result.props.get("Weather.IsFetched"), "true")
+
+    def test_home_assistant_has_a_new_address(self):
+        self.announce()
+        self.assertFixed(self.update(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD)))
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+        self.assertEqual(self.settings["ha_uuid"], "u-dom " + self.ha.url)
+
+    def test_https_now(self):
+        with FakeHA(tls=True) as secure:
+            http = secure.url.replace("https://", "http://")
+            self.assertFixed(self.update(ha_server=http, ha_key=secure.token, ha_check_ssl="false"))
+            self.assertEqual(self.settings["ha_server"], secure.url)
+
+    def test_weather_got_renamed(self):
+        self.assertFixed(self.update(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name")))
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
+
+    def test_never_follows_another_home_assistant(self):
+        self.announce(uuid="u-neighbour")
+        self.assertLeftAlone(self.update(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD)),
+                             "ha_server", DEAD)
+
+    def test_experts_who_want_to_be_asked(self):
+        self.announce()
+        self.assertLeftAlone(self.update(ha_fix_by_itself="false", **self.ok_settings(
+            ha_server=DEAD, ha_uuid="u-dom " + DEAD)), "ha_server", DEAD)
+
+    def test_not_while_somebody_is_changing_the_settings(self):
+        self.announce()
+        for busy in (lambda: xbmc.STATE["conditions"].add("Window.IsActive(addonsettings)"),
+                     lambda: xbmcgui.Window(HOME_WINDOW).setProperty("weather.ha.setup_open", str(time.time()))):
+            self.assertLeftAlone(self.update(before_run=busy, **self.ok_settings(
+                ha_server=DEAD, ha_uuid="u-dom " + DEAD)), "ha_server", DEAD)
+
+    def test_what_it_cant_fix_goes_the_usual_way(self):
+        result = self.update(**self.ok_settings(ha_key="no-longer-valid"))
+        self.assertEqual(result.notifications, ["addon#30011"])
 
 
 class TestExpertsWhoWantToBeAsked(ServiceTestCase):

@@ -120,16 +120,19 @@ class KodiWeatherPluginAdapter:
         return result.get("result") is True
 
     def become_weather_provider_and_refresh(self) -> bool:
-        """Makes Kodi use this add-on for its weather and fetch it NOW. Kodi only re-fetches by itself
+        """Only for the setup, where the user asked for it (and is asked first if another weather add-on is in use).
+        Makes Kodi use this add-on for its weather and fetch it NOW. Kodi only re-fetches by itself
         every 30 minutes, and its Weather.Refresh builtin does nothing until the weather window was
         opened once - but changing this setting always makes it refresh."""
         if self.weather_provider == self.addon_id:
             self._set_weather_provider("")
         return self._set_weather_provider(self.addon_id)
 
-    def refresh_weather_if_ours(self) -> bool:
-        """After a quiet fix: fetch the weather now - but only if Kodi uses this add-on for it."""
-        return self.weather_provider == self.addon_id and self.become_weather_provider_and_refresh()
+    def ask_for_fresh_weather(self) -> None:
+        """After a quiet fix. No Kodi setting gets touched here, nobody was asked: if the weather window
+        wasn't opened yet Kodi ignores this and fetches the weather with its next update."""
+        if self.weather_provider == self.addon_id:
+            xbmc.executebuiltin("Weather.Refresh")
 
     # -- which Kodi is this? -------------------------------------------------------------------
     _INSTALLATION_FILE = "installation.json"

@@ -4,9 +4,11 @@ from typing import Tuple, Union
 from lib.homeassistant import (
     HomeAssistantAdapter, RequestError, RequestErrorCode, HomeAssistantForecast, HomeAssistantSunInfo
 )
+from lib.homeassistant._closing import closing
 from lib.kodi import KodiLogLevel
 from .util.forecast_converter import ForecastConverter
 from ._closing import hang_up_when_kodi_closes
+from ._healing import check_settings, heal
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter, _HomeAssistantWeatherPluginStrings
 
 
@@ -42,24 +44,29 @@ class KodiHomeAssistantWeatherPlugin:
 
     def _get_forecast_handling_errors(self) \
             -> Tuple[Union[HomeAssistantForecast, None], Union[HomeAssistantSunInfo, None]]:
-        try:
-            forecast = HomeAssistantAdapter.get_forecast(
-                server_url=self._kodi_adapter.home_assistant_url,
-                entity_id=self._kodi_adapter.home_assistant_entity_forecast,
-                token=self._kodi_adapter.home_assistant_token,
-                check_ssl=self._kodi_adapter.get_check_ssl,
-                request_attempts=self._kodi_adapter.request_attempts,
-                wait=self._kodi_adapter.wait,
-            )
-        except RequestError as e:
-            self._kodi_adapter.log(
-                message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
-                        f"{self._kodi_adapter.without_token(e.body or '')[:300]}",
-                level=KodiLogLevel.ERROR
-            )
-            message, args = self._message_for_error(e)
-            self._notify(message, *args)
-            return None, None
+        forecast = None
+        for second_try in (False, True):
+            try:
+                forecast = HomeAssistantAdapter.get_forecast(
+                    server_url=self._kodi_adapter.home_assistant_url,
+                    entity_id=self._kodi_adapter.home_assistant_entity_forecast,
+                    token=self._kodi_adapter.home_assistant_token,
+                    check_ssl=self._kodi_adapter.get_check_ssl,
+                    request_attempts=self._kodi_adapter.request_attempts,
+                    wait=self._kodi_adapter.wait,
+                )
+                break
+            except RequestError as e:
+                self._kodi_adapter.log(
+                    message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
+                            f"{self._kodi_adapter.without_token(e.body or '')[:300]}",
+                    level=KodiLogLevel.ERROR
+                )
+                if not second_try and self._fixed_it_quietly(e):
+                    continue
+                message, args = self._message_for_error(e)
+                self._notify(message, *args)
+                return None, None
         # The sun entity only adds sunrise/sunset and day/night icons - weather without it is still weather
         sun_info = None
         if self._kodi_adapter.home_assistant_entity_sun:
@@ -78,6 +85,16 @@ class KodiHomeAssistantWeatherPlugin:
                     level=KodiLogLevel.WARNING
                 )
         return forecast, sun_info
+
+    def _fixed_it_quietly(self, e: RequestError) -> bool:
+        """E.g. Home Assistant has a new IP. True: the settings are right again, so it's worth another try."""
+        kodi = self._kodi_adapter
+        if e.error_code in (401, 403):
+            return False            # looking closer means trying the login again, and HA counts (and bans) those
+        if closing() or not kodi.fix_by_itself or kodi.setup_open or kodi.settings_dialog_open():
+            return False            # with a settings dialog open the user is just changing them
+        result, fixed = heal(kodi, check_settings(kodi))
+        return fixed and result.ok
 
     def _message_for_error(self, e: RequestError):
         strings = _HomeAssistantWeatherPluginStrings
