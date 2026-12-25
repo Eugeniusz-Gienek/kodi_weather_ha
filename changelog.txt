@@ -1,3 +1,9 @@
+0.0.7.4 Beta
+
+- tokens are kept out of Kodi's log in a few more rare cases (pasted into other fields, or sent back by a server which isn't Home Assistant)
+- Kodi closes right away, also when Home Assistant doesn't answer at that moment
+- an address with an @ in it works again (it didn't in 0.0.7.3)
+
 0.0.7.3 Beta
 
 - a password or a token typed into the address field by mistake doesn't end up in Kodi's log anymore
