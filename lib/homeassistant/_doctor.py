@@ -184,7 +184,7 @@ def diagnose(raw_url: str, raw_token: str, raw_entity_id: str, check_ssl: bool =
     result = Diagnosis(finding=Finding.OK, url=url, url_given=url, entity_id=entity_id)
     try:
         if not url:
-            raise _Stop(Finding.BAD_URL, "address %r can't be used" % (raw_url or ""))
+            raise _Stop(Finding.BAD_URL, "the address is empty or can't be used")   # never what was typed
         found, url = probe(url, check_ssl)
         result.url = url
         if found != Finding.OK:
@@ -211,5 +211,6 @@ def diagnose(raw_url: str, raw_token: str, raw_entity_id: str, check_ssl: bool =
     except _Stop as stop:
         result.finding, result.detail = stop.finding, stop.detail
     except Exception as e:      # a doctor that crashes is worse than no doctor
-        result.finding, result.detail = Finding.UNKNOWN, "unexpected: %r" % e
+        # not repr(): for some exceptions it has the whole text they stumbled over, e.g. the token
+        result.finding, result.detail = Finding.UNKNOWN, "unexpected %s: %s" % (type(e).__name__, e)
     return result

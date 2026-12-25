@@ -6,6 +6,11 @@ import re
 import urllib.parse
 
 _QUOTES = "\"'`\u201c\u201d\u2018\u2019"
+_HOST_PART = re.compile(r"[\w-]{1,63}\Z")       # one part between the dots, 63 is DNS' own limit
+
+
+def _is_host_name(host: str) -> bool:
+    return len(host) <= 253 and all(_HOST_PART.match(part) for part in host.rstrip(".").split("."))
 
 
 def clean_server_url(raw: str) -> str:
@@ -13,6 +18,9 @@ def clean_server_url(raw: str) -> str:
 
     Home Assistant can't be served from a sub path, so anything after the host (often copied
     from the browser address bar) is dropped. Returns '' if no host can be found.
+
+    What comes out of here gets logged and shown, so it must never contain a secret: user:password@ is
+    dropped, and what can't be a host name (a token pasted into the wrong field) isn't taken for one.
     """
     url = (raw or "").strip().strip(_QUOTES).strip()
     if not url:
@@ -26,6 +34,10 @@ def clean_server_url(raw: str) -> str:
     except ValueError:
         return ""
     if not host:
+        return ""
+    if "@" in parts.path + parts.query + parts.fragment:
+        return ""                   # user:pa#ss@host - what looks like the host is a part of the login
+    if ":" not in host and not _is_host_name(host):
         return ""
     scheme = parts.scheme.lower()
     if scheme not in ("http", "https"):

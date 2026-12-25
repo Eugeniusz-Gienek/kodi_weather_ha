@@ -351,7 +351,8 @@ class SetupWizard:
             finally:
                 f.close()
         except Exception as e:      # network shares can fail in many ways
-            self.kodi.log("Token file %r unreadable: %r" % (path, e), level=KodiLogLevel.WARNING)
+            # only the kind of problem: the exception itself can have the file's content in it
+            self.kodi.log("Token file unreadable: %s" % type(e).__name__, level=KodiLogLevel.WARNING)
             content = ""
         token = clean_token(content if isinstance(content, str) else content.decode("utf-8", "replace"))
         if not token:

@@ -4,7 +4,7 @@ import xbmc
 
 from lib.homeassistant import clean_server_url, clean_token, clean_entity_id
 from lib.homeassistant._http import is_pinned
-from lib.kodi import KodiWeatherPluginAdapter, KodiPluginSetting
+from lib.kodi import KodiLogLevel, KodiWeatherPluginAdapter, KodiPluginSetting
 
 
 class _HomeAssistantWeatherPluginSettings(KodiPluginSetting):
@@ -132,6 +132,12 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
             self._get_setting(setting=_HomeAssistantWeatherPluginSettings.HOME_ASSISTANT_SUN_ENTITY_ID),
             domain="sun"
         )
+
+    def log(self, message: str, level: KodiLogLevel = KodiLogLevel.DEBUG):
+        """Safety net: people post their logs publicly, the token never belongs there - e.g. when the
+        address leads to a page which shows what it was sent."""
+        token = self.home_assistant_token
+        super().log(str(message).replace(token, "***") if len(token) >= 8 else message, level)
 
     @property
     def home_assistant_token(self) -> str:
