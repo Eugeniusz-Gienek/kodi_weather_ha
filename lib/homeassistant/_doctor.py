@@ -53,6 +53,7 @@ class Diagnosis:
     detail: str = ""                    # for the log only, never shown as the main message
     url: str = ""                       # the address that was checked (http/https corrected if needed)
     url_given: str = ""                 # what the settings said, cleaned
+    still_starting: bool = False        # HA is up, but not everything in it yet
     entity_id: str = ""                 # cleaned entity id that was checked
     ha_version: str = ""
     location_name: str = ""
@@ -70,6 +71,8 @@ class Diagnosis:
     @property
     def suggested_entity(self) -> Optional[WeatherEntity]:
         """The entity to use without asking: the only one there is, or the only one that works."""
+        if self.still_starting:
+            return None             # the right one may just not be there yet
         if len(self.weather_entities) == 1:
             return self.weather_entities[0]
         working = [e for e in self.weather_entities if e.available]
@@ -199,6 +202,7 @@ def diagnose(raw_url: str, raw_token: str, raw_entity_id: str, check_ssl: bool =
         if isinstance(config, dict):
             result.ha_version = str(config.get("version") or "")
             result.location_name = str(config.get("location_name") or "")
+            result.still_starting = config.get("state") not in (None, "RUNNING")
 
         result.weather_entities = list_weather_entities(url, token, check_ssl)
         if not result.weather_entities:

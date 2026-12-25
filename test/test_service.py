@@ -181,6 +181,20 @@ class TestWeatherUpdateFixesItself(ServiceTestCase):
         self.assertFixed(self.update(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name")))
         self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
 
+    def test_nothing_is_switched_while_home_assistant_is_starting(self):
+        """Not everything is there yet: the right weather may turn up in a minute."""
+        self.ha.raw["/api/config"] = (200, {"version": "2026.12.1", "location_name": "Dom", "state": "STARTING"},
+                                      "application/json")
+        settings = self.ok_settings(ha_weather_forecast_entity_id="weather.from_yaml")
+        self.assertLeftAlone(self.update(**settings), "ha_weather_forecast_entity_id", "weather.from_yaml")
+        self.start(**settings)
+        self.run_for(35)
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.from_yaml")
+        self.assertEqual(self.questions, [])
+        self.ha.raw["/api/config"][1]["state"] = "RUNNING"          # it's really gone
+        self.run_for(4 * 60)
+        self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")
+
     def test_never_follows_another_home_assistant(self):
         self.announce(uuid="u-neighbour")
         self.assertLeftAlone(self.update(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD)),
