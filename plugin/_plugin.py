@@ -6,6 +6,7 @@ from lib.homeassistant import (
 )
 from lib.kodi import KodiLogLevel
 from .util.forecast_converter import ForecastConverter
+from ._closing import hang_up_when_kodi_closes
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter, _HomeAssistantWeatherPluginStrings
 
 
@@ -26,7 +27,8 @@ class KodiHomeAssistantWeatherPlugin:
             self._kodi_adapter.log("Settings for Home Assistant Weather not yet provided. Plugin will not work.")
         else:
             try:
-                self.apply_forecast()
+                with hang_up_when_kodi_closes():
+                    self.apply_forecast()
             except Exception:
                 # Something we didn't foresee. Log everything needed for a bug report, keep the last
                 # good weather on screen, and don't let Kodi show its script error dialog.

@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -27,7 +28,7 @@ from typing import Callable, Dict, Optional, Tuple
 
 import requests
 
-from . import _http
+from . import _closing, _http
 from ._websocket import MiniWebSocket, WebSocketError
 
 _TIMEOUT = (5, 20)
@@ -109,6 +110,14 @@ def _pkce_pair():
     return verifier, challenge
 
 
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):      # the phone (or a closing Kodi) hung up, that's fine
+            super().handle_error(request, client_address)
+
+
 class PhoneLogin:
     """start() -> address for the QR code; wait() -> LoginOutcome. One login per object."""
 
@@ -154,6 +163,12 @@ class PhoneLogin:
         session = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 5     # browsers open spare connections and say nothing; the script can't end before those
+
+            def setup(self):
+                super().setup()
+                _closing.watch(self.connection)
+
             def log_message(self, *args):
                 pass    # never write codes or states into Kodi's log
 
@@ -199,11 +214,10 @@ class PhoneLogin:
                 return None
 
         try:
-            self._server = ThreadingHTTPServer(("", self.port), Handler)
+            self._server = _Server(("", self.port), Handler)
         except OSError as e:
             self._finish(LoginOutcome(error=LoginError.PORT, detail=str(e)))
             raise
-        self._server.daemon_threads = True
         self._bound_port = self._server.server_port
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()

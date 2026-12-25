@@ -15,8 +15,10 @@ import xbmc
 
 from lib.homeassistant import (Diagnosis, Finding, diagnose, find_by_uuid, find_home_assistants, same_place,
                                uuid_for)
+from lib.homeassistant._closing import closing
 from lib.kodi import KodiLogLevel
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter, _HomeAssistantWeatherPluginStrings as Messages
+from ._closing import hang_up_when_kodi_closes
 from ._prompt import ask as ask_dialog
 
 
@@ -121,7 +123,8 @@ class WeatherService:
             self.update_problem_seen = update_problem
             self.next_check = min(self.next_check, now)
         if now >= self.next_check and not self.kodi.settings_dialog_open():
-            self.check(now)             # (a quiet fix saved now would be undone by the settings dialog)
+            with hang_up_when_kodi_closes():
+                self.check(now)         # (a quiet fix saved now would be undone by the settings dialog)
         if self.question is not None and self.question not in self.asked and self.kodi.kodi_is_idle():
             self.ask(self.question)
 
@@ -139,6 +142,8 @@ class WeatherService:
             return
         result = self._diagnose()
         result, fixed = self.heal(result) if kodi.fix_by_itself else (result, False)
+        if closing():
+            return                      # cut off by Kodi's exit, that says nothing about Home Assistant
         if result.ok and not result.url_changed:
             if fixed:
                 kodi.refresh_weather_if_ours()

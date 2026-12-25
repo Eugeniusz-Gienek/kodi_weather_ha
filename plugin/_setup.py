@@ -18,9 +18,11 @@ from lib.homeassistant import (
     find_home_assistants, is_home_assistant, list_kodi_logins, local_ip_towards, probe, remove_logins,
     unique_token_name,
 )
+from lib.homeassistant._closing import closing
 from lib.homeassistant._http import certificate_fingerprint, readable_fingerprint
 from lib.homeassistant._websocket import WebSocketError
 from lib.kodi import KodiLogLevel
+from ._closing import hang_up_when_kodi_closes
 from ._kodi_adapter import _HomeAssistantWeatherPluginStrings as Messages
 from ._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter
 from ._phone_dialog import wait_for_phone
@@ -171,6 +173,8 @@ class SetupWizard:
     def repair(self, result: Diagnosis) -> bool:
         previous = None
         for _ in range(self.MAX_ROUNDS):
+            if closing():
+                return False
             if result.url_changed:                      # e.g. http typed, HA speaks https: fix it quietly
                 self.kodi.move_home_assistant(result.url)
             finding = result.finding
@@ -451,5 +455,6 @@ class SetupWizard:
 
 
 def run_setup(fix: bool = False) -> bool:
-    wizard = SetupWizard()
-    return wizard.fix() if fix else wizard.run()
+    with hang_up_when_kodi_closes():
+        wizard = SetupWizard()
+        return wizard.fix() if fix else wizard.run()
