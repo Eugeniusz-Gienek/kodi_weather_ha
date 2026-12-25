@@ -1,3 +1,7 @@
+0.0.7.3 Beta
+
+- a password or a token typed into the address field by mistake doesn't end up in Kodi's log anymore
+
 0.0.7.2 Beta
 
 - new icon, fanart and banner
