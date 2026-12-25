@@ -1,3 +1,9 @@
+0.0.7.2 Beta
+
+- new icon, fanart and banner
+- the logo shows up on the weather page now, with a transparent background (in skins which show it) - the add-on pointed to a file which wasn't there
+- small fix in the phone login
+
 0.0.7.1 Beta
 
 - installs on Kodi 19 now - addon.xml asked for Kodi 20 by mistake
