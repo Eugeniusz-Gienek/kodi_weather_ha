@@ -17,6 +17,12 @@ class TestCleanServerUrl(unittest.TestCase):
             "http://my_ha-box.local.:8123": "http://my_ha-box.local.:8123",
             "http://user:secret@ha.local:8123": "http://ha.local:8123",
             "http://user:12#secret@ha.local:8123": "",          # "user" isn't the host here
+            "http://user:12/secret@ha.local": "",
+            "http://ha.local:8123/lovelace/0?user=me@example.com": "http://ha.local:8123",   # but here it is
+            "http://homeassistant:8123/x@y": "http://homeassistant:8123",
+            "http://homeassistant/x@y": "http://homeassistant",
+            "https://192.168.1.10/?user=me@example.com": "https://192.168.1.10",
+            "http://[fe80::1]:8444/x@y": "http://[fe80::1]:8444",
             "Bearer eyJhbGciOiJIUzI1NiJ9.eyJpc3MifQ.abc": "",
             "eyJhbGciOiJIUzI1NiJ9.%s.abc" % ("x" * 80): "",      # a token in the wrong field
             "": "",

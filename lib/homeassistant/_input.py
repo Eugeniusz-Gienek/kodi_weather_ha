@@ -4,6 +4,7 @@ Everything here is forgiving on purpose: if we can tell what was meant, we use t
 """
 import re
 import urllib.parse
+from typing import Optional
 
 _QUOTES = "\"'`\u201c\u201d\u2018\u2019"
 _HOST_PART = re.compile(r"[\w-]{1,63}\Z")       # one part between the dots, 63 is DNS' own limit
@@ -16,6 +17,14 @@ _ENTITY_ID = re.compile(r"\w+\.\w+\Z")
 
 def _is_host_name(host: str) -> bool:
     return len(host) <= 253 and all(_HOST_PART.match(part) for part in host.rstrip(".").split("."))
+
+
+def _is_a_login(host: str, port: Optional[int], url: str) -> bool:
+    """There's an @ somewhere behind the host. ha.local:8123/lovelace/0?user=me@example.com is fine, but in
+    user:12#34@ha.local the "host" is the user name and the "port" the beginning of the password."""
+    if re.search(r"@[^/?#@]+:\d+/?\Z", url):        # ...@host:port, so that's where the address starts
+        return True
+    return not ("." in host or ":" in host or port in (None, 8123))
 
 
 def clean_server_url(raw: str) -> str:
@@ -40,8 +49,8 @@ def clean_server_url(raw: str) -> str:
         return ""
     if not host:
         return ""
-    if "@" in parts.path + parts.query + parts.fragment:
-        return ""                   # user:pa#ss@host - what looks like the host is a part of the login
+    if "@" in url.split("://", 1)[1][len(parts.netloc):] and _is_a_login(host, port, url):
+        return ""
     if ":" not in host and not _is_host_name(host):
         return ""
     scheme = parts.scheme.lower()
