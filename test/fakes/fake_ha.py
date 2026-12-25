@@ -9,6 +9,7 @@ import struct
 import shutil
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
@@ -69,6 +70,14 @@ def daily(n=7):
         "wind_bearing": 180.0, "uv_index": 1.0, "temperature": 5.0 + i, "templow": -1.0 + i,
         "wind_speed": 10.0, "precipitation": 1.2, "humidity": 80,
     } for i in range(n)]
+
+
+class _QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """Clients hanging up is what many tests are about, not worth a traceback. Printing it from this
+        thread while Python is already exiting even crashed the whole (green) test run on Python 3.14."""
+        if not isinstance(sys.exc_info()[1], OSError):      # includes connection and TLS errors
+            super().handle_error(request, client_address)
 
 
 class FakeHA:
@@ -326,7 +335,7 @@ class FakeHA:
             def do_POST(self):
                 self._handle("POST")
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _QuietServer(("127.0.0.1", 0), Handler)
         self._server.daemon_threads = True
         if self.tls:
             context, self.cert_path = self._self_signed_context()

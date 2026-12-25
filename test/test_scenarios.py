@@ -3,6 +3,7 @@
 The one rule every scenario checks: nothing may escape to Kodi (that is what shows users the
 "script error" dialog and the PythonToCppException in the log).
 """
+import os
 import unittest
 
 from _bench import run_plugin  # sets up the fake Kodi modules, keep it first
@@ -33,6 +34,10 @@ class TestHappyPath(ScenarioTestCase):
         self.assertTrue(r.props["Hourly.1.Temperature"])
         self.assertTrue(r.props["Daily.1.HighTemperature"])
         self.assertEqual(r.notifications, [])
+
+    def test_logo_for_the_weather_page_is_really_there(self):
+        logo = self.run_ok().props["WeatherProviderLogo"]
+        self.assertTrue(os.path.isfile(logo), "%s is missing, skins would show nothing" % logo)
 
 
 class TestConnectionProblems(ScenarioTestCase):
