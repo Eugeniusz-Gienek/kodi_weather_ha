@@ -661,7 +661,7 @@ class KodiWeatherPluginAdapter:
         )
         self._set_window_property(
             key=_KodiWeatherProperties.GENERAL.WEATHER_PROVIDER_LOGO,
-            value=xbmcvfs.translatePath(os.path.join(self.cwd, "resources", "banner.jpg"))
+            value=xbmcvfs.translatePath(os.path.join(self.cwd, "resources", "banner_no_bg.png"))
         )
         self._set_window_property(
             key=_KodiWeatherProperties.GENERAL.WEATHER_IS_FETCHED,
