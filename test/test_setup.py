@@ -121,6 +121,26 @@ class TestFreshSetup(SetupTestCase):
         kodi.set_home_assistant_url("http://192.168.0.99:8123")                 # typed in Expert settings
         self.assertEqual(kodi.home_assistant_uuid, "")                          # an unknown HA now
 
+    def test_the_login_stays_with_its_home_assistant(self):
+        """Ours is off, and the only one around is somebody else's: ask first, and don't show it our token
+        (it would also count that as a failed login, and ban this Kodi after a few)."""
+        from lib.homeassistant._discovery import Announcement
+        port = int(self.ha.url.rsplit(":", 1)[1])
+        announced = Announcement(instance="Guest._home-assistant._tcp.local", port=port, addresses=["127.0.0.1"],
+                                 properties={"uuid": "u-guest", "location_name": "Guest"})
+
+        def find_with_mdns(extra, check_ssl=True):
+            with mock.patch("lib.homeassistant._discovery.query_mdns", return_value=[announced]):
+                return real_find(list(extra), check_ssl=check_ssl, usual=())
+        ours = dict(ha_server="http://127.0.0.1:1", ha_uuid="u-dom http://127.0.0.1:1", ha_key="our-own-token")
+        with mock.patch("plugin._setup.find_home_assistants", find_with_mdns):
+            self.assertFalse(self.run_wizard(answers=[("select", -1)], **ours))
+            self.assertEqual((self.settings["ha_server"], self.settings["ha_key"]), ("http://127.0.0.1:1", "our-own-token"))
+            self.assertFalse(self.run_wizard(answers=[("select", 0), ("select", -1)], **ours))
+        self.assertEqual([a[1] for a in self.asked()], ["addon#30304", "addon#30306"])     # which one, then: log in
+        self.assertEqual(self.settings["ha_key"], "")
+        self.assertEqual([hit for hit in self.ha.hits if "/api/" in str(hit)], [])
+
     def test_another_ha_forgets_the_trusted_certificate(self):
         from plugin._kodi_adapter import _KodiHomeAssistantWeatherPluginAdapter
         self.start(ha_server="https://old:8123", ha_uuid="u-old https://old:8123", ha_cert_pin="ab" * 32)

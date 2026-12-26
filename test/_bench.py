@@ -31,6 +31,13 @@ class Result:
         return any(text in msg for _, msg in self.log)
 
 
+def new_python():
+    """Kodi starts every script in a Python of its own, so nothing is remembered from the one before."""
+    from plugin import _kodi_adapter
+    _kodi_adapter._addresses_used.clear()
+    _kodi_adapter._tokens_used.clear()
+
+
 def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv=("1",), before_run=None, **settings):
     """keep_profile: the add-on's data folder survives (like on a real device).
     same_session: Kodi wasn't restarted since the last run, so window properties are still there."""
@@ -46,6 +53,7 @@ def run_plugin(keep_profile=False, same_session=False, playing_video=False, argv
     xbmc.STATE["playing_video"] = playing_video
     if before_run:
         before_run()        # e.g. queue the answers of a scripted user
+    new_python()
     sys.argv = [os.path.join(REPO, "default.py")] + list(argv)
     error = None
     try:

@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from _bench import run_plugin  # sets up the fake Kodi modules, keep it first
+from _bench import new_python, run_plugin  # sets up the fake Kodi modules, keep it first
+import requests
 import xbmc
 import xbmcaddon
 import xbmcgui
@@ -64,9 +65,10 @@ class NoSecretsTestCase(unittest.TestCase):
 
     def service_looks(self, **settings):
         from plugin._service import WeatherService
+        new_python()
         xbmc.reset()
         xbmcgui.reset()
-        xbmcaddon.reset(logEnabled="true", **settings)
+        xbmcaddon.reset(**dict(settings, logEnabled="true"))
         xbmc.CORE_SETTINGS["weather.addon"] = "weather.ha"
         service = WeatherService(clock=lambda: 1000000.0, ask=lambda *a, **k: False)
         for _ in range(2):
@@ -142,6 +144,49 @@ class TestLogin(NoSecretsTestCase):
                                       "".join(pieces), dice.choice(("ha.local", "ha.local:8123", "ha", "10.0.0.7/x")))
             with self.subTest(address=address):
                 self.everywhere(address, [digits, word], setup=False)
+
+    def test_somebody_answers_at_the_misread_address(self):
+        """Then the add-on saves that address itself (with https), and what's logged later is still a secret."""
+        for check_ssl in ("true", "false"):         # a certificate nobody can check, and Home Assistant itself
+            for typed in ("http://me@127.0.0.1:%s/34@ha.example.com", "http://127.0.0.1:%s#x@ha.local"):
+                with self.subTest(typed=typed, check_ssl=check_ssl):
+                    with FakeHA(tls=True) as other:
+                        port = other.url.rsplit(":", 1)[1]
+                        settings = dict(ha_server=typed % port, ha_check_ssl=check_ssl, ha_key="x" * 40, logEnabled="true")
+                        self.service_looks(**settings)
+                        self.assertNotLogged(typed, [port])
+                        saved = dict(xbmcaddon.SETTINGS)
+                        self.assertTrue(saved["ha_server"].startswith("https://127.0.0.1:" + port), saved)
+                        run_plugin(argv=("setup",), before_run=lambda: xbmcgui.ANSWERS.extend(
+                            [("yesno", False)] if check_ssl == "true" else [("select", -1)]), **settings)
+                        self.assertNotLogged(typed, [port])
+                    for later in (saved, dict(saved, ha_check_ssl="true")):
+                        run_plugin(**later)
+                        self.assertNotLogged(typed, [port])
+                        self.service_looks(**later)
+                        self.assertNotLogged(typed, [port])
+
+    def test_typed_in_the_setup_and_somebody_answers(self):
+        with FakeHA() as other:
+            port = other.url.rsplit(":", 1)[1]
+            typed = "http://127.0.0.1:%s#x@ha.local" % port
+            run_plugin(argv=("setup",), logEnabled="true",
+                       before_run=lambda: xbmcgui.ANSWERS.extend([("input", typed), ("select", -1)]))
+            self.assertNotLogged(typed, [port])
+            saved = dict(xbmcaddon.SETTINGS)
+        run_plugin(**dict(saved, ha_key="x" * 40))
+        self.assertNotLogged(typed, [port])
+
+    def test_corrected_while_an_update_is_still_running(self):
+        """The mistake gets noticed and fixed in the settings, but the update began with the old address."""
+        typed, password = "http://john.doe:1234#x@ha.local", "my-old-password"
+
+        def meanwhile(method, url, *args, **kwargs):
+            xbmcaddon.SETTINGS.update(ha_server="http://ha.local:8123", ha_key="y" * 40)
+            raise requests.exceptions.ConnectionError("%s said no to %s" % (url, password))
+        with mock.patch("lib.homeassistant._http._request", meanwhile):
+            run_plugin(ha_server=typed, ha_key=password, logEnabled="true", ha_request_attempts="1")
+        self.assertNotLogged(typed, ["1234", "john.doe", password])
 
     def test_other_spellings_of_the_same_name(self):
         for typed, logged in (("http://john.doe.:12#x@ha", "Failed to resolve 'john.doe'"),

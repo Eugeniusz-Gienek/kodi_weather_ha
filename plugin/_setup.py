@@ -262,7 +262,7 @@ class SetupWizard:
             found = find_home_assistants([self.kodi.home_assistant_url_raw], check_ssl=self.kodi.get_check_ssl)
         finally:
             progress.close()
-        if len(found) == 1 and not always_ask:
+        if len(found) == 1 and not always_ask and not self.kodi.is_another_home_assistant(found[0].uuid):
             chosen = found[0]
         elif found:
             labels = ["%s  -  %s" % (f.name or "Home Assistant", f.url) for f in found] + [self.text(Texts.TYPE_ADDRESS)]
@@ -276,7 +276,8 @@ class SetupWizard:
             return self.type_address()
         if not self.encryption_settled(self.kodi.home_assistant_url, chosen.url):
             return False
-        self.kodi.use_home_assistant(chosen.url, chosen.uuid)  # uuid '' if it didn't announce itself
+        # uuid '' if it didn't announce itself
+        self.kodi.use_home_assistant(chosen.url, chosen.uuid, typed=self.kodi.home_assistant_url_raw)
         self.kodi.log("Using Home Assistant %r at %s (uuid %s)" % (chosen.name, chosen.url, chosen.uuid or "?"),
                       level=KodiLogLevel.INFO)
         return True
@@ -304,7 +305,7 @@ class SetupWizard:
             if finding in _FOUND_HA:
                 if not self.encryption_settled(clean_server_url(typed), url):
                     continue
-                self.kodi.use_home_assistant(url, "")       # which HA it is gets learned later
+                self.kodi.use_home_assistant(url, "", typed=typed)      # which HA it is gets learned later
                 return True
             self.tell(_FINDING_MESSAGES.get(finding, Messages.HOMEASSISTANT_CANT_REACH))
 
