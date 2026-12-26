@@ -29,7 +29,20 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/release/weather.ha"
       - name: Check it
         working-directory: ${{ runner.temp }}/release
-        run: kodi-addon-checker --branch ${{ matrix.branch }} weather.ha
+        shell: bash     # this one has pipefail: tee must not hide a failed check
+        # The checker downloads lists of all add-ons from Kodi's servers and crashes if it can't. That says
+        # nothing about this add-on, so it gets two more chances. Real problems still fail at once.
+        run: |
+          for try in 1 2 3; do
+            if kodi-addon-checker --branch ${{ matrix.branch }} weather.ha 2>&1 | tee "$RUNNER_TEMP/check.txt"; then
+              exit 0
+            fi
+            grep -q "^Traceback" "$RUNNER_TEMP/check.txt" || exit 1
+            echo "The checker itself crashed (try $try of 3), see above."
+            if [ $try -lt 3 ]; then sleep 60; fi
+          done
+          echo "::error title=Not a problem of the add-on::Kodi's checker crashed three times, most likely its server is down. Run this job again later."
+          exit 1
 
   tests:
     name: Tests on Python ${{ matrix.python }}
