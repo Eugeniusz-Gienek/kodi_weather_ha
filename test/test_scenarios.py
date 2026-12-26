@@ -44,7 +44,7 @@ class TestConnectionProblems(ScenarioTestCase):
     def test_unreachable(self):
         r = self.run_ok(ha_server="http://127.0.0.1:1", ha_request_attempts="3")
         self.assertEqual(r.notifications, ["addon#30021"])
-        self.assertEqual(len(xbmc.WAITS), 2)          # waited between the 3 attempts
+        self.assertEqual(sum(xbmc.WAITS), 1 + 2)      # waited between the 3 attempts
         self.assertEqual(r.props.get("Weather.IsFetched", ""), "")
 
     def test_address_without_http(self):

@@ -76,6 +76,9 @@ class KodiWeatherPluginAdapter:
 
     def _set_setting(self, setting: KodiPluginSetting, value: _Setting_Type) -> None:
         addon_id = setting.setting_id
+        # Kodi's Addon object keeps the settings it has read once and saves them all together. An old one would
+        # undo what the user, the setup or the service have changed since.
+        self._kodi_addon = xbmcaddon.Addon()
         try:
             if setting.setting_type == bool:
                 self._kodi_addon.setSettingBool(id=addon_id, value=bool(value))

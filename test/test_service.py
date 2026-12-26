@@ -188,7 +188,50 @@ class TestWeatherUpdateFixesItself(ServiceTestCase):
                 self.settings["ha_server"] = self.ha.url
             return real(method, url, *args, **kwargs)
         with mock.patch("lib.homeassistant._http._request", fixed_meanwhile):
-            self.assertFixed(self.update(**self.ok_settings(ha_server=DEAD)))
+            result = run_plugin(**self.ok_settings(ha_server=DEAD, ha_request_attempts="5", logEnabled="false"))
+        self.assertFixed(result)
+        self.assertLessEqual(sum(xbmc.WAITS), 1)            # not 15 more seconds with the old address
+        self.assertFalse([m for level, m in xbmc.LOG if level >= xbmc.LOGERROR], xbmc.LOG)
+        self.assertTrue(result.logged("Weather updated successfully"))      # after a problem the log says how it ended
+
+    def test_the_user_corrects_it_during_the_update(self):
+        """Also for those who don't want any repairs: nobody should have to press refresh after that."""
+        real = _http._request
+        for mistake in (dict(ha_server=DEAD), dict(ha_key="old"), dict(ha_weather_forecast_entity_id="weather.typo")):
+            with self.subTest(mistake=mistake):
+                right = self.ok_settings(ha_fix_by_itself="false", ha_weather_forecast_entity_id="weather.forecast_home")
+
+                def corrected_meanwhile(method, url, *args, **kwargs):
+                    self.settings.update(right)
+                    return real(method, url, *args, **kwargs)
+                with mock.patch("lib.homeassistant._http._request", corrected_meanwhile):
+                    self.assertFixed(self.update(**dict(right, **mistake)))
+
+    def test_a_correction_is_never_undone(self):
+        """The update has read the old settings. While it repairs the address, the user corrects the login."""
+        self.announce()
+        real = _http._request
+
+        def corrected_meanwhile(method, url, *args, **kwargs):
+            if url.startswith(DEAD):
+                self.settings.update(ha_key=self.ha.token, loc_title="Kitchen")
+            return real(method, url, *args, **kwargs)
+        with mock.patch("lib.homeassistant._http._request", corrected_meanwhile):
+            result = self.update(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD, ha_key="old"))
+        self.assertFixed(result)
+        self.assertEqual((self.settings["ha_server"], self.settings["ha_key"], self.settings["loc_title"]),
+                         (self.ha.url, self.ha.token, "Kitchen"))
+
+    def test_a_correction_during_the_repair_counts(self):
+        """The service is just looking for the Home Assistant from the old address."""
+        self.start(**self.ok_settings(ha_server=DEAD, ha_uuid="u-dom " + DEAD))
+
+        def corrected_meanwhile(uuid, check_ssl):
+            self.settings.update(ha_server="http://my-own-choice:8123")
+            return mock.Mock(url=self.ha.url, uuid=uuid, finding=Finding.OK)
+        with mock.patch("plugin._healing.find_by_uuid", corrected_meanwhile):
+            self.run_for(35)
+        self.assertEqual(self.settings["ha_server"], "http://my-own-choice:8123")
 
     def test_home_assistant_is_back_a_moment_later(self):
         real, asked = _http._request, []

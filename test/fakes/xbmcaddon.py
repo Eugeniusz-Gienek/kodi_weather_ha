@@ -29,38 +29,50 @@ def _as_bool(v):
 
 
 class Addon:
+    """Like in Kodi (tried with 20.5 and 21.3): an Addon object reads the settings once, doesn't see what
+    others change later, and saving one of them saves all of them the way this object knows them."""
     def __init__(self, id=None):
-        pass
+        self._loaded = None
+
+    def _settings(self):
+        if self._loaded is None:
+            self._loaded = dict(SETTINGS)
+        return self._loaded
+
+    def _save(self, id, value):
+        self._settings()[id] = value
+        SETTINGS.clear()
+        SETTINGS.update(self._loaded)
 
     def getAddonInfo(self, id):
         return INFO[id]
 
     def getSetting(self, id):
-        return str(SETTINGS.get(id, ""))
+        return str(self._settings().get(id, ""))
 
     def getSettingString(self, id):
-        return str(SETTINGS.get(id, ""))
+        return str(self._settings().get(id, ""))
 
     def getSettingBool(self, id):
-        return _as_bool(SETTINGS.get(id, "false"))
+        return _as_bool(self._settings().get(id, "false"))
 
     def getSettingInt(self, id):
-        return int(SETTINGS.get(id, 0) or 0)
+        return int(self._settings().get(id, 0) or 0)
 
     def getSettingNumber(self, id):
-        return float(SETTINGS.get(id, 0) or 0)
+        return float(self._settings().get(id, 0) or 0)
 
     def setSetting(self, id, value):
-        SETTINGS[id] = str(value)
+        self._save(id, str(value))
 
     def setSettingString(self, id, value):
-        SETTINGS[id] = str(value)
+        self._save(id, str(value))
 
     def setSettingBool(self, id, value):
-        SETTINGS[id] = "true" if value else "false"
+        self._save(id, "true" if value else "false")
 
     def setSettingInt(self, id, value):
-        SETTINGS[id] = str(int(value))
+        self._save(id, str(int(value)))
 
     def getLocalizedString(self, id):
         return "addon#%d" % id if 30000 <= id < 31000 else ""

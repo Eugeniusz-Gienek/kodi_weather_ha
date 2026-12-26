@@ -19,6 +19,7 @@ class KodiHomeAssistantWeatherPlugin:
 
     def __init__(self):
         self._kodi_adapter = _KodiHomeAssistantWeatherPluginAdapter()
+        self._tried_again = False
         self._kodi_adapter.log("Home Assistant Weather started.")
 
         if self._kodi_adapter.home_assistant_url_raw.strip() and not self._kodi_adapter.home_assistant_url:
@@ -53,19 +54,21 @@ class KodiHomeAssistantWeatherPlugin:
                     token=self._kodi_adapter.home_assistant_token,
                     check_ssl=self._kodi_adapter.get_check_ssl,
                     request_attempts=self._kodi_adapter.request_attempts,
-                    wait=self._kodi_adapter.wait,
+                    wait=self._wait,
                 )
                 break
             except RequestError as e:
                 if closing():
                     return None, None       # cut off by Kodi's exit, that's not a problem worth a word
-                self._kodi_adapter.log(
-                    message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
-                            f"{self._kodi_adapter.without_secrets(e.body or '')[:300]}",
-                    level=KodiLogLevel.ERROR
-                )
+                reason = (f"{e.error_code} ({e.method} {e.url}): "
+                          f"{self._kodi_adapter.without_secrets(e.body or '')[:300]}")
                 if not second_try and self._worth_another_try(e):
+                    self._tried_again = True
+                    self._kodi_adapter.log(f"One more try, it should work now. The first one failed: {reason}",
+                                           level=KodiLogLevel.WARNING)
                     continue
+                self._kodi_adapter.log(f"Could not retrieve forecast from Home Assistant: {reason}",
+                                       level=KodiLogLevel.ERROR)
                 message, args = self._message_for_error(e)
                 self._notify(message, *args)
                 return None, None
@@ -90,17 +93,27 @@ class KodiHomeAssistantWeatherPlugin:
                 )
         return forecast, sun_info
 
+    def _wait(self, seconds: float) -> bool:
+        """Between two attempts. True: no more of them - Kodi closes, or somebody has corrected the settings
+        and it's no use to go on with the old ones."""
+        while seconds > 0:
+            if self._kodi_adapter.wait(min(seconds, 1)) or self._kodi_adapter.corrected_elsewhere():
+                return True
+            seconds -= 1
+        return False
+
     def _worth_another_try(self, e: RequestError) -> bool:
         """Repairs quietly what can be repaired, e.g. when Home Assistant has a new IP. True: all is well now -
-        thanks to that, or because the service was faster, or because Home Assistant is back."""
-        kodi = self._kodi_adapter
-        if e.error_code in (401, 403):
+        thanks to that, or because Home Assistant is back. Or somebody else (the user, the service) was faster."""
+        corrected = self._kodi_adapter.corrected_elsewhere()
+        kodi = self._kodi_adapter = _KodiHomeAssistantWeatherPluginAdapter()    # with the settings as they are now
+        if closing() or (e.error_code in (401, 403) and not corrected):
             return False            # looking closer means trying the login again, and HA counts (and bans) those
-        if closing() or not kodi.fix_by_itself or kodi.setup_open or kodi.settings_dialog_open():
-            return False            # with a settings dialog open the user is just changing them
+        if not kodi.fix_by_itself or kodi.setup_open or kodi.settings_dialog_open():
+            return corrected and kodi.required_settings_done()      # with a dialog open they're just being changed
         result, fixed = heal(kodi, check_settings(kodi))
         just_busy = e.error_code >= 500 or e.error_code in (408, 429)       # and asked often enough already
-        return result.ok and (fixed or not just_busy)
+        return result.ok and (fixed or corrected or not just_busy)
 
     def _message_for_error(self, e: RequestError):
         strings = _HomeAssistantWeatherPluginStrings
@@ -133,7 +146,8 @@ class KodiHomeAssistantWeatherPlugin:
         self._kodi_adapter.set_weather_properties(forecast=kodi_forecast, remove_seconds=self._kodi_adapter.remove_seconds)
         self._kodi_adapter.remember_forecast()
         self._kodi_adapter.problem_solved()
-        self._kodi_adapter.log(message="Weather updated successfully.", level=KodiLogLevel.INFO)
+        self._kodi_adapter.log(message="Weather updated successfully.",
+                               level=KodiLogLevel.WARNING if self._tried_again else KodiLogLevel.INFO)
 
     def _notify(self, message_id: int, *args) -> None:
         if self._kodi_adapter.service_running:

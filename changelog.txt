@@ -1,6 +1,7 @@
 0.0.7.8 Beta
 
 - a weather update which failed tries again when everything is fine a moment later (Home Assistant is back, or the address was fixed in the meantime) - before, the old weather stayed until the next update
+- settings changed while a weather update or a repair is running count right away, and never get overwritten with the old ones
 
 0.0.7.7 Beta
 

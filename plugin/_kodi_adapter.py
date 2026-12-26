@@ -138,6 +138,14 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
         return clean_server_url(self.home_assistant_url_raw)
 
     @property
+    def _connection(self) -> tuple:
+        return self.home_assistant_url_raw, self.home_assistant_token, self.home_assistant_entity_forecast
+
+    def corrected_elsewhere(self) -> bool:
+        """Somebody (the user, the setup, the service) has changed the settings since this object read them."""
+        return type(self)()._connection != self._connection
+
+    @property
     def request_attempts(self) -> int:
         return self._get_setting(setting=_HomeAssistantWeatherPluginSettings.REQUEST_ATTEMPTS)
 

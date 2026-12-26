@@ -24,6 +24,8 @@ def heal(kodi, result: Diagnosis,
     """Returns the diagnosis after the fixes, and if anything was changed (only ever our own settings)."""
     fixed = False
     for _ in range(3):
+        if kodi.corrected_elsewhere():
+            break                                   # what they say counts, not what we found out about the old ones
         if result.url_changed and result.finding != Finding.NOT_ENCRYPTED:
             kodi.log("Fixed: Home Assistant answers at %s now" % result.url, level=KodiLogLevel.WARNING)
             save(kodi.move_home_assistant, result.url)
@@ -32,7 +34,7 @@ def heal(kodi, result: Diagnosis,
         if result.finding in _MAYBE_MOVED and kodi.home_assistant_uuid:
             found = find_by_uuid(kodi.home_assistant_uuid, check_ssl=kodi.get_check_ssl)
             if (found and found.finding == Finding.OK and not same_place(found.url, result.url)
-                    and not loses_encryption(result.url_given, found.url)):
+                    and not loses_encryption(result.url_given, found.url) and not kodi.corrected_elsewhere()):
                 kodi.log("Fixed: Home Assistant moved to %s" % found.url, level=KodiLogLevel.WARNING)
                 save(kodi.move_home_assistant, found.url)
                 fixed = True
