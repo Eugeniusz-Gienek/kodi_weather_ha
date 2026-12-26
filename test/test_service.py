@@ -7,11 +7,12 @@ import unittest
 from unittest import mock
 
 from _bench import run_plugin  # sets up the fake Kodi modules, keep it first
+import requests
 import xbmc
 import xbmcaddon
 import xbmcgui
 from fake_ha import FakeHA
-from lib.homeassistant import Diagnosis, Finding, WeatherEntity, find_home_assistants as real_find
+from lib.homeassistant import Diagnosis, Finding, WeatherEntity, _http, find_home_assistants as real_find
 from lib.homeassistant._discovery import Announcement
 
 IDLE = {"Window.IsActive(home)", "System.IdleTime(10)"}
@@ -176,6 +177,34 @@ class TestWeatherUpdateFixesItself(ServiceTestCase):
             http = secure.url.replace("https://", "http://")
             self.assertFixed(self.update(ha_server=http, ha_key=secure.token, ha_check_ssl="false"))
             self.assertEqual(self.settings["ha_server"], secure.url)
+
+    def test_the_service_was_faster(self):
+        """Seen on a real Kodi: the service fixed the address while the update was still trying the old one.
+        Then there's nothing left to fix, but the update has to try again all the same."""
+        real = _http._request
+
+        def fixed_meanwhile(method, url, *args, **kwargs):
+            if url.startswith(DEAD):
+                self.settings["ha_server"] = self.ha.url
+            return real(method, url, *args, **kwargs)
+        with mock.patch("lib.homeassistant._http._request", fixed_meanwhile):
+            self.assertFixed(self.update(**self.ok_settings(ha_server=DEAD)))
+
+    def test_home_assistant_is_back_a_moment_later(self):
+        real, asked = _http._request, []
+
+        def just_restarted(method, url, *args, **kwargs):
+            asked.append(url)
+            if len(asked) == 1:
+                raise requests.exceptions.ConnectionError("Connection aborted.")
+            return real(method, url, *args, **kwargs)
+        with mock.patch("lib.homeassistant._http._request", just_restarted):
+            self.assertFixed(self.update(**self.ok_settings()))
+
+    def test_it_stops_after_the_second_try(self):
+        self.ha.raw["/api/states/weather."] = (200, "broken", "text/plain")
+        self.assertLeftAlone(self.update(**self.ok_settings()), "ha_server", self.ha.url)
+        self.assertEqual(self.ha.hits.count(("GET", "/api/states/weather.forecast_home")), 2)
 
     def test_never_from_https_to_http(self):
         """Somebody in between could break https on purpose, so that the token gets sent without encryption."""

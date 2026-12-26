@@ -64,7 +64,7 @@ class KodiHomeAssistantWeatherPlugin:
                             f"{self._kodi_adapter.without_secrets(e.body or '')[:300]}",
                     level=KodiLogLevel.ERROR
                 )
-                if not second_try and self._fixed_it_quietly(e):
+                if not second_try and self._worth_another_try(e):
                     continue
                 message, args = self._message_for_error(e)
                 self._notify(message, *args)
@@ -90,15 +90,17 @@ class KodiHomeAssistantWeatherPlugin:
                 )
         return forecast, sun_info
 
-    def _fixed_it_quietly(self, e: RequestError) -> bool:
-        """E.g. Home Assistant has a new IP. True: the settings are right again, so it's worth another try."""
+    def _worth_another_try(self, e: RequestError) -> bool:
+        """Repairs quietly what can be repaired, e.g. when Home Assistant has a new IP. True: all is well now -
+        thanks to that, or because the service was faster, or because Home Assistant is back."""
         kodi = self._kodi_adapter
         if e.error_code in (401, 403):
             return False            # looking closer means trying the login again, and HA counts (and bans) those
         if closing() or not kodi.fix_by_itself or kodi.setup_open or kodi.settings_dialog_open():
             return False            # with a settings dialog open the user is just changing them
         result, fixed = heal(kodi, check_settings(kodi))
-        return fixed and result.ok
+        just_busy = e.error_code >= 500 or e.error_code in (408, 429)       # and asked often enough already
+        return result.ok and (fixed or not just_busy)
 
     def _message_for_error(self, e: RequestError):
         strings = _HomeAssistantWeatherPluginStrings

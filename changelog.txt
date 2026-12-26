@@ -1,3 +1,7 @@
+0.0.7.8 Beta
+
+- a weather update which failed tries again when everything is fine a moment later (Home Assistant is back, or the address was fixed in the meantime) - before, the old weather stayed until the next update
+
 0.0.7.7 Beta
 
 - the part of a login typed into the address field stays out of Kodi's log also after the add-on has fixed the address by itself, or when it was corrected during an update
