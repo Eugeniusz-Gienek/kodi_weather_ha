@@ -29,13 +29,16 @@ def _as_bool(v):
 
 
 class Addon:
-    """Like in Kodi (tried with 20.5 and 21.3): an Addon object reads the settings once, doesn't see what
-    others change later, and saving one of them saves all of them the way this object knows them."""
+    """Like in Kodi (tried with 20.5 and 21.3): an Addon object may keep the settings it has read once, not
+    see what others change later, and saving one of them saves all of them the way this object knows them.
+    But it may just as well see every change at once (LIVE), so the add-on has to work with both."""
+    LIVE = os.environ.get("KODI_SETTINGS") == "live"
+
     def __init__(self, id=None):
         self._loaded = None
 
     def _settings(self):
-        if self._loaded is None:
+        if self._loaded is None or self.LIVE:
             self._loaded = dict(SETTINGS)
         return self._loaded
 

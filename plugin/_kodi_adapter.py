@@ -51,6 +51,7 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
     def __init__(self) -> None:
         super().__init__()
         self._allow_logging = self._get_setting(setting=_HomeAssistantWeatherPluginSettings.LOG_ENABLED)
+        self._began_with = self._connection
 
     def required_settings_done(self) -> bool:
         return (
@@ -142,8 +143,13 @@ class _KodiHomeAssistantWeatherPluginAdapter(KodiWeatherPluginAdapter):
         return self.home_assistant_url_raw, self.home_assistant_token, self.home_assistant_entity_forecast
 
     def corrected_elsewhere(self) -> bool:
-        """Somebody (the user, the setup, the service) has changed the settings since this object read them."""
-        return type(self)()._connection != self._connection
+        """Somebody (the user, the setup, the service) has changed the settings since this object was made.
+        Reading them again here isn't enough: sometimes Kodi shows us the new ones, sometimes still the old."""
+        return type(self)()._connection != self._began_with
+
+    def _set_setting(self, setting: KodiPluginSetting, value) -> None:
+        super()._set_setting(setting, value)
+        self._began_with = self._connection         # our own changes aren't somebody else's
 
     @property
     def request_attempts(self) -> int:

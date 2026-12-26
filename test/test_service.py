@@ -28,6 +28,15 @@ class Clock:
         return self.now
 
 
+class LiveSettings:
+    """The same tests once more with a Kodi that shows changed settings also to those who read them before."""
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("xbmcaddon.Addon.LIVE", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
 class ServiceTestCase(unittest.TestCase):
     def setUp(self):
         self.ha = FakeHA().start()
@@ -304,6 +313,10 @@ class TestWeatherUpdateFixesItself(ServiceTestCase):
     def test_what_it_cant_fix_goes_the_usual_way(self):
         result = self.update(**self.ok_settings(ha_key="no-longer-valid"))
         self.assertEqual(result.notifications, ["addon#30011"])
+
+
+class TestWeatherUpdateFixesItselfLive(LiveSettings, TestWeatherUpdateFixesItself):
+    pass
 
 
 class TestExpertsWhoWantToBeAsked(ServiceTestCase):
