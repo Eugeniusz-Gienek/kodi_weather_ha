@@ -186,7 +186,11 @@ class KodiWeatherPluginAdapter:
     def log(self, message: str, level: KodiLogLevel = KodiLogLevel.DEBUG):
         # problems always go to the log - otherwise a user's log never shows what went wrong
         if self._allow_logging or level in (KodiLogLevel.WARNING, KodiLogLevel.ERROR, KodiLogLevel.CRITICAL):
-            xbmc.log(msg=f"[{self.__addon_id}] {message}", level=level.value)
+            xbmc.log(msg=f"[{self.__addon_id}] {self.without_secrets(message)}", level=level.value)
+
+    def without_secrets(self, text: str) -> str:
+        """Everything that gets logged goes through here: people post their logs publicly."""
+        return text
 
     @abstractmethod
     def required_settings_done(self) -> bool:

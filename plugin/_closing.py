@@ -10,8 +10,8 @@ class hang_up_when_kodi_closes:
     Without it Kodi would have to wait at exit until a slow or silent Home Assistant answers."""
 
     def __enter__(self):
-        _closing.start_over()
         self._monitor = xbmc.Monitor()
+        _closing.start_over(ask_kodi=self._monitor.abortRequested)
         self._done = threading.Event()
         self._thread = threading.Thread(target=self._watch, name="weather.ha closing", daemon=True)
         self._thread.start()
@@ -26,4 +26,5 @@ class hang_up_when_kodi_closes:
     def __exit__(self, *exception):
         self._done.set()
         self._thread.join(2)
+        _closing.forget_kodi()
         return False

@@ -24,6 +24,7 @@ class Finding:
     UNREACHABLE = "unreachable"                 # nobody answers there
     CERTIFICATE = "certificate"                 # https certificate can't be verified
     NOT_HOME_ASSISTANT = "not_home_assistant"   # something answers, but it isn't HA
+    NOT_ENCRYPTED = "not_encrypted"             # the settings say https, but HA answers only with http
     NOT_ONBOARDED = "not_onboarded"             # HA is there, but was never set up
     NO_TOKEN = "no_token"                       # HA found, we just aren't logged in yet
     TOKEN_REJECTED = "token_rejected"           # HA says no to our token
@@ -65,7 +66,8 @@ class Diagnosis:
 
     @property
     def url_changed(self) -> bool:
-        """True when the address only works with the other scheme - worth saving to the settings."""
+        """True when the address only works with the other scheme - worth saving to the settings, except
+        when it's NOT_ENCRYPTED: that's for the user to decide."""
         return bool(self.url and self.url_given and self.url != self.url_given)
 
     @property
@@ -140,10 +142,16 @@ def probe(url: str, check_ssl: bool = True) -> Tuple[str, str]:
     scheme, rest = url.split("://", 1)
     other = ("https" if scheme == "http" else "http") + "://" + rest
     other_finding, _ = _probe_once(other, check_ssl)
-    if other_finding in (Finding.OK, Finding.NOT_ONBOARDED) or (
-            scheme == "http" and other_finding == Finding.CERTIFICATE):
+    if other_finding in (Finding.OK, Finding.NOT_ONBOARDED):
         return other_finding, other
+    if scheme == "http" and other_finding == Finding.CERTIFICATE and _http.certificate_fingerprint(other):
+        return other_finding, other     # it has a certificate, so it's not just HA restarting in this moment
     return finding, url
+
+
+def loses_encryption(old_url: str, new_url: str) -> bool:
+    """Whoever breaks https on purpose would get the token in plain text, so this step always needs a yes."""
+    return old_url.startswith("https://") and new_url.startswith("http://")
 
 
 def is_home_assistant(url: str, check_ssl: bool = True) -> str:
@@ -190,6 +198,8 @@ def diagnose(raw_url: str, raw_token: str, raw_entity_id: str, check_ssl: bool =
             raise _Stop(Finding.BAD_URL, "the address is empty or can't be used")   # never what was typed
         found, url = probe(url, check_ssl)
         result.url = url
+        if loses_encryption(result.url_given, url):
+            raise _Stop(Finding.NOT_ENCRYPTED, url)     # so the token isn't sent there
         if found != Finding.OK:
             raise _Stop(found, url)
         if not token:

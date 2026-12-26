@@ -138,6 +138,32 @@ class TestFreshSetup(SetupTestCase):
         self.run_wizard(answers=[("input", typed), ("select", 0)], modal=phone_scans_the_code)
         self.assertEqual(self.settings["ha_server"], self.ha.url)
 
+    def test_https_typed_but_only_http_there(self):
+        """Never from https to http without a yes: the token would travel without encryption."""
+        NETWORK[:] = []
+        https = self.ha.url.replace("http://", "https://")
+        self.run_wizard(answers=[("input", https), ("yesno", False), ("input", https), ("yesno", True), ("select", 0)],
+                        modal=phone_scans_the_code)
+        self.assertEqual(self.asked("yesno")[0], ("yesno", "addon#30378"))
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+
+    def test_https_in_the_settings_but_only_http_there(self):
+        https = self.ha.url.replace("http://", "https://")
+        ok = dict(ha_server=https, ha_key=self.ha.token, ha_weather_forecast_entity_id="weather.forecast_home")
+        self.assertFalse(self.run_wizard(answers=[("yesno", False)], **ok))
+        self.assertEqual(self.settings["ha_server"], https)
+        self.assertEqual([hit for hit in self.ha.hits if "/api/" in str(hit)], [])
+        self.assertTrue(self.run_wizard(answers=[("yesno", True)], **ok))
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+        self.assertWorks()
+
+    def test_found_somewhere_else_but_only_with_http(self):
+        ok = dict(ha_server="https://127.0.0.1:1", ha_key=self.ha.token, ha_weather_forecast_entity_id="weather.forecast_home")
+        self.assertFalse(self.run_wizard(answers=[("yesno", False)], **ok))
+        self.assertEqual(self.settings["ha_server"], "https://127.0.0.1:1")
+        self.assertTrue(self.run_wizard(answers=[("yesno", True)], **ok))
+        self.assertEqual(self.settings["ha_server"], self.ha.url)
+
     def test_wrong_address_then_right_one(self):
         NETWORK[:] = []
         self.run_wizard(answers=[("input", "http://127.0.0.1:1"), ("input", self.ha.url), ("select", 0)],

@@ -1,8 +1,11 @@
 """The connection doctor against a fake Home Assistant: one clear answer for every situation."""
 import unittest
+from unittest import mock
 
 import _bench  # noqa: F401  (fake Kodi modules on the path)
+import requests
 from fake_ha import FakeHA, weather_state
+from lib.homeassistant import _http
 from lib.homeassistant._doctor import Finding, diagnose
 
 
@@ -98,8 +101,24 @@ class TestWrongScheme(unittest.TestCase):
     def test_https_typed_but_ha_speaks_http(self):
         with FakeHA() as ha:
             d = diagnose(ha.url.replace("http://", "https://"), ha.token, "weather.forecast_home")
-            self.assertEqual((d.finding, d.url), (Finding.OK, ha.url))
+            self.assertEqual((d.finding, d.url), (Finding.NOT_ENCRYPTED, ha.url))
             self.assertTrue(d.url_changed)
+            self.assertEqual([hit for hit in ha.hits if "/api/" in str(hit)], [])   # the token stayed here
+
+    def test_dropped_connection_doesnt_mean_https(self):
+        """Home Assistant is just restarting: the first connection gets dropped, a moment later it answers.
+        A plain http server makes an https attempt fail too, but that says nothing about certificates."""
+        real, asked = _http._request, []
+
+        def dropped_once(method, url, *args, **kwargs):
+            asked.append(url)
+            if len(asked) == 1:
+                raise requests.exceptions.ConnectionError("Connection aborted.")
+            return real(method, url, *args, **kwargs)
+        with FakeHA() as ha, mock.patch("lib.homeassistant._http._request", dropped_once):
+            d = diagnose(ha.url, ha.token, "weather.forecast_home")
+            self.assertEqual((d.finding, d.url_changed), (Finding.UNREACHABLE, False))
+            self.assertEqual(diagnose(ha.url, ha.token, "weather.forecast_home").finding, Finding.OK)
 
     def test_really_unreachable_stays_unreachable(self):
         d = diagnose("http://127.0.0.1:1", "x", "weather.x")

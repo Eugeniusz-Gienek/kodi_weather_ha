@@ -192,7 +192,10 @@ class PhoneLogin:
                 self.wfile.write(data)
 
             def do_GET(self):
-                parts = urllib.parse.urlsplit(self.path)
+                try:
+                    parts = urllib.parse.urlsplit(self.path)
+                except ValueError:                      # somebody's network scanner
+                    return self._page(400, session.texts["stale"])
                 query = {k: v[0] for k, v in urllib.parse.parse_qs(parts.query).items()}
                 if parts.path == "/":
                     if session._outcome is not None:
@@ -204,7 +207,7 @@ class PhoneLogin:
                     self.end_headers()
                     return None
                 if parts.path == "/done":
-                    if not secrets.compare_digest(query.get("state", ""), session.state):
+                    if not secrets.compare_digest(query.get("state", "").encode(), session.state.encode()):
                         return self._page(400, session.texts["stale"])
                     outcome = session._complete(query.get("code", ""))
                     return self._page(200 if outcome.ok else 502, session.texts["done" if outcome.ok else "failed"])
@@ -258,7 +261,10 @@ class PhoneLogin:
         with self._lock:
             if self._outcome is not None:       # phone reloaded the page: just show the result again
                 return self._outcome
-            outcome = self._exchange(code)
+            try:
+                outcome = self._exchange(code)
+            except Exception as e:              # or Kodi would wait for hours for a login that's over
+                outcome = LoginOutcome(error=LoginError.UNREACHABLE, detail="unexpected %s" % type(e).__name__)
             self._outcome = outcome
             self._finished.set()
             return outcome

@@ -45,7 +45,7 @@ class MiniWebSocket:
                     sock.close()
                     raise WebSocketError("Certificate isn't the trusted one (fingerprint mismatch)")
             sock.settimeout(timeout)
-        except (OSError, ssl.SSLError) as e:
+        except (OSError, ssl.SSLError, ValueError) as e:        # ValueError: an impossible host name
             raise WebSocketError("Can't connect to %s:%s: %s" % (host, port, e))
         self._sock = watch(sock)
         key = base64.b64encode(os.urandom(16)).decode()

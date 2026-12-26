@@ -16,9 +16,9 @@ class TestCleanServerUrl(unittest.TestCase):
             "http://[fe80::1]:8123/": "http://[fe80::1]:8123",
             "http://my_ha-box.local.:8123": "http://my_ha-box.local.:8123",
             "http://user:secret@ha.local:8123": "http://ha.local:8123",
-            "http://user:12#secret@ha.local:8123": "",          # "user" isn't the host here
-            "http://user:12/secret@ha.local": "",
-            "http://ha.local:8123/lovelace/0?user=me@example.com": "http://ha.local:8123",   # but here it is
+            "http://ha.local:8123/lovelace/0?user=me@example.com": "http://ha.local:8123",
+            "http://homeassistant:8443/lovelace/0?user=me@example.com": "http://homeassistant:8443",
+            "http://homeassistant:8443/x?next=me@other:99": "http://homeassistant:8443",
             "http://homeassistant:8123/x@y": "http://homeassistant:8123",
             "http://homeassistant/x@y": "http://homeassistant",
             "https://192.168.1.10/?user=me@example.com": "https://192.168.1.10",

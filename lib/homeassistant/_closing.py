@@ -4,14 +4,18 @@ waits for one gets an ordinary connection error at once. Nothing new gets starte
 import socket
 import threading
 import weakref
+from typing import Callable, Optional
 
 _lock = threading.Lock()
 _open = weakref.WeakSet()
 _closing = threading.Event()
+_ask_kodi: Optional[Callable[[], bool]] = None
 
 
 def closing() -> bool:
-    return _closing.is_set()
+    """Asks Kodi itself, so nothing new gets started in the moment before hang_up()."""
+    ask = _ask_kodi                             # another thread may just be setting it to None
+    return _closing.is_set() or (ask is not None and ask())
 
 
 def watch(connection: socket.socket) -> socket.socket:
@@ -37,5 +41,13 @@ def hang_up() -> None:
         end(connection)
 
 
-def start_over() -> None:
+def start_over(ask_kodi: Optional[Callable[[], bool]] = None) -> None:
+    global _ask_kodi
+    _ask_kodi = ask_kodi
     _closing.clear()
+
+
+def forget_kodi() -> None:
+    """Kodi complains about scripts which end while something still holds one of its objects."""
+    global _ask_kodi
+    _ask_kodi = None

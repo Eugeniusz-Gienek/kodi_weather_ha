@@ -1,3 +1,10 @@
+0.0.7.6 Beta
+
+- a password typed into the address field stays out of Kodi's log also when it starts with digits, and addresses with an @ in them all work again
+- an address with https is never changed to http without asking: the login would travel unencrypted then
+- Home Assistant restarting at the wrong moment isn't mistaken for a switch to https anymore
+- when Kodi closes in the middle of a weather update, no repair gets started anymore and the last good forecast is kept
+
 0.0.7.5 Beta
 
 - when Home Assistant got a new address (or switched to https, or the weather entity was renamed) the weather update finds it and carries on right away, without waiting for the next one

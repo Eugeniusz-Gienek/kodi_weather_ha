@@ -109,7 +109,7 @@ def post(url: str, check_ssl: CheckSsl, **kwargs) -> requests.Response:
 def certificate_fingerprint(url: str, timeout: float = 5) -> Optional[str]:
     """SHA-256 of the certificate the server at an https:// address shows, None if there is none."""
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or not parts.hostname:
+    if parts.scheme != "https" or not parts.hostname or _closing.closing():
         return None
     context = ssl.create_default_context()
     context.check_hostname = False

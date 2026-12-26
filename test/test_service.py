@@ -177,6 +177,23 @@ class TestWeatherUpdateFixesItself(ServiceTestCase):
             self.assertFixed(self.update(ha_server=http, ha_key=secure.token, ha_check_ssl="false"))
             self.assertEqual(self.settings["ha_server"], secure.url)
 
+    def test_never_from_https_to_http(self):
+        """Somebody in between could break https on purpose, so that the token gets sent without encryption."""
+        https = self.ha.url.replace("http://", "https://")
+        self.assertLeftAlone(self.update(**self.ok_settings(ha_server=https)), "ha_server", https)
+        self.assertEqual([hit for hit in self.ha.hits if "/api/" in str(hit)], [])
+        self.start(**self.ok_settings(ha_server=https))
+        self.run_for(35)
+        self.assertEqual(self.settings["ha_server"], https)
+        self.assertEqual([hit for hit in self.ha.hits if "/api/" in str(hit)], [])
+        self.assertEqual(self.asked(), ["addon#30370"])         # but it can be fixed with one click
+
+    def test_not_even_when_it_moved(self):
+        self.announce()
+        dead = DEAD.replace("http://", "https://")
+        self.assertLeftAlone(self.update(**self.ok_settings(ha_server=dead, ha_uuid="u-dom " + dead)), "ha_server", dead)
+        self.assertEqual([hit for hit in self.ha.hits if "/api/" in str(hit)], [])
+
     def test_weather_got_renamed(self):
         self.assertFixed(self.update(**self.ok_settings(ha_weather_forecast_entity_id="weather.old_name")))
         self.assertEqual(self.settings["ha_weather_forecast_entity_id"], "weather.forecast_home")

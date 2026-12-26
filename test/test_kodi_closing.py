@@ -1,6 +1,7 @@
 """Kodi can't close while one of the add-on's scripts is still running, and a script can't end while it
 waits for an answer. So when Kodi closes, everything that waits has to let go at once - here with a
 "Home Assistant" which takes every request and then never says a word."""
+import os
 import socket
 import ssl
 import threading
@@ -14,7 +15,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 from fake_ha import FakeHA
-from lib.homeassistant import PhoneLogin, _closing
+from lib.homeassistant import PhoneLogin, _closing, _http
 from plugin._closing import hang_up_when_kodi_closes
 
 KODI_CLOSES_AFTER = 0.7
@@ -115,6 +116,51 @@ class TestLettingGo(ClosingTestCase):
         server = self.silent()
         self.assertLetsGo(lambda: run_plugin(argv=("setup", "fix"), ha_server=server.url, ha_key="x" * 40,
                                              before_run=self.kodi_closes_soon))
+
+
+class TestNothingNew(ClosingTestCase):
+    def test_nothing_of_kodi_is_kept(self):
+        """Kodi logs a warning about every object of its own which a script still holds at its end."""
+        with hang_up_when_kodi_closes():
+            self.assertIsNotNone(_closing._ask_kodi)
+        self.assertIsNone(_closing._ask_kodi)
+
+    def test_no_repair_when_kodi_closes_between_two_tries(self):
+        """Home Assistant is switched off, the update waits for its next try, and Kodi closes. A new
+        connection now could take 5 s to fail."""
+        asked = []
+
+        def switched_off(method, url, *args, **kwargs):
+            asked.append(url)
+            xbmc.STATE["abort_after"] = 0
+            raise requests.exceptions.ConnectionError("switched off")
+        with mock.patch("lib.homeassistant._http._request", switched_off):
+            run_plugin(ha_server="http://127.0.0.1:1", ha_key="x" * 40, ha_request_attempts="5")
+        self.assertEqual(len(asked), 1)
+
+
+class TestLastForecast(ClosingTestCase):
+    def test_half_a_forecast_is_not_kept(self):
+        """The last good forecast is what's shown when Home Assistant is off later. Kodi closing in the
+        middle of an update must not replace it with one without hours and days."""
+        with FakeHA() as ha:
+            run_plugin(ha_server=ha.url, ha_key=ha.token)
+            path = os.path.join(xbmcaddon.INFO["profile"], "last_forecast.json")
+            with open(path, encoding="utf-8") as f:
+                good = f.read()
+            self.assertIn("Hourly.1.Temperature", good)
+            real = _http._request
+
+            def kodi_closes(method, *args, **kwargs):
+                if method == "POST":
+                    xbmc.STATE["abort_after"] = 0
+                return real(method, *args, **kwargs)
+            with mock.patch("lib.homeassistant._http._request", kodi_closes):
+                result = run_plugin(keep_profile=True, ha_server=ha.url, ha_key=ha.token)
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), good)
+            self.assertEqual(result.notifications, [])
+            self.assertEqual([m for level, m in xbmc.LOG if level >= xbmc.LOGWARNING], [])
 
 
 class TestPhoneLogin(ClosingTestCase):

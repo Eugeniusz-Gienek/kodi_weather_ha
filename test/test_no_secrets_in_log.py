@@ -1,6 +1,8 @@
 """People post kodi.log publicly when something doesn't work. Whatever they typed (or pasted into the
 wrong field), no password and no token may ever get into it."""
 import os
+import random
+import re
 import socket
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 from fake_ha import FakeHA
+from lib.homeassistant import hide_address
 
 PASSWORD = "hunter2secret"
 # the shape of a real long-lived token: three parts, the middle one longer than any host name part can be
@@ -89,6 +92,74 @@ class TestAddress(NoSecretsTestCase):
                 run_plugin(argv=("setup", "fix"), ha_server=address, ha_key="x", logEnabled="true",
                            before_run=lambda: xbmcgui.ANSWERS.append(("input", "")))
                 self.assertNothingLeaked(address)
+
+
+class TestLogin(NoSecretsTestCase):
+    """user:password@host typed as the address. With a #, / or ? in the password it reads like another host
+    (the user name) with the first digits of the password as its port."""
+    def assertNotLogged(self, address, secrets):
+        log = "\n".join(str(message) for _, message in xbmc.LOG)
+        for secret in secrets:
+            self.assertIsNone(re.search(r"(?<![0-9a-z])%s(?![0-9a-z])" % re.escape(secret), log, re.IGNORECASE),
+                              "%r of %r got into the log:\n%s" % (secret, address, log))
+
+    def everywhere(self, address, secrets, setup=True):
+        run_plugin(ha_server=address, ha_key="x" * 40, logEnabled="true", ha_request_attempts="1")
+        self.assertNotLogged(address, secrets)
+        self.service_looks(ha_server=address, ha_key="x" * 40)
+        self.assertNotLogged(address, secrets)
+        if setup:
+            run_plugin(argv=("setup", "fix"), ha_server=address, ha_key="x" * 40, logEnabled="true",
+                       before_run=lambda: xbmcgui.ANSWERS.append(("input", "")))
+            self.assertNotLogged(address, secrets)
+            run_plugin(argv=("setup",), logEnabled="true",          # typed right there, then Back
+                       before_run=lambda: xbmcgui.ANSWERS.extend([("input", address), ("input", "")]))
+            self.assertNotLogged(address, secrets)
+
+    def test_digits_first(self):
+        for address, secrets in (
+                ("http://john.doe:1234#@ha.local", ["1234", "john.doe"]),
+                ("https://me@example.com:12/34@ha.example.com", ["12", "34", "example.com:12"]),
+                ("http://john.doe:12#34@ha.local:8123/lovelace", ["12", "34", "john.doe"]),
+                ("http://user:8123#x@ha.local", ["8123"]),
+                ("zaphod:48213?x@ha.local", ["48213", "zaphod"]),
+                ("http://zaphod:0815/x@ha.local", ["0815", "815", "zaphod"]),
+                ("http://j\u00f3zef.k:4821#x@ha.local", ["4821", "j\u00f3zef.k", "xn--jzef-qqa.k"])):
+            with self.subTest(address=address):
+                self.everywhere(address, secrets)
+
+    def test_random_logins(self):
+        dice = random.Random(20261226)
+        for _ in range(300):
+            digits = str(dice.randrange(10, 65535))
+            word = "".join(dice.choice("bcdfghjklmnpqrstvwxz") for _ in range(5))
+            pieces = [digits, word] + [dice.choice("#/?:@%&=+[]\\ ~;,!.-_") for _ in range(dice.randrange(1, 5))]
+            dice.shuffle(pieces)
+            if dice.random() < 0.6:                 # the nasty ones start with the digits
+                pieces.remove(digits)
+                pieces.insert(0, digits)
+            address = "%s%s:%s@%s" % (dice.choice(("http://", "https://", "")), dice.choice(("john.doe", "zaphod")),
+                                      "".join(pieces), dice.choice(("ha.local", "ha.local:8123", "ha", "10.0.0.7/x")))
+            with self.subTest(address=address):
+                self.everywhere(address, [digits, word], setup=False)
+
+    def test_other_spellings_of_the_same_name(self):
+        for typed, logged in (("http://john.doe.:12#x@ha", "Failed to resolve 'john.doe'"),
+                              ("http://\ufb01nn.doe:12#x@ha", "host='finn.doe', port=12"),
+                              ("http://stra\u00dfe.k:12#x@ha", "host='xn--strae-oqa.k', port=12")):
+            hidden = hide_address(logged, typed)
+            for secret in ("doe", "12", "xn--", ".k"):
+                self.assertNotIn(secret, hidden)
+
+    def test_a_setup_that_crashes(self):
+        with mock.patch("plugin._setup.diagnose", side_effect=RuntimeError("bad " + TOKEN)):
+            run_plugin(argv=("setup",), ha_server="http://ha.local:8123", ha_key=TOKEN)
+        self.assertNothingLeaked("the crash")
+        self.assertIn("RuntimeError", "\n".join(str(message) for _, message in xbmc.LOG))
+
+    def test_an_ordinary_address_stays_readable(self):
+        run_plugin(ha_server="http://ha.local:8123/lovelace", ha_key="x" * 40, ha_request_attempts="1")
+        self.assertIn("http://ha.local:8123", "\n".join(message for _, message in xbmc.LOG))
 
 
 class TestToken(NoSecretsTestCase):

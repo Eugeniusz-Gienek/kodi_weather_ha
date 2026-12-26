@@ -57,9 +57,11 @@ class KodiHomeAssistantWeatherPlugin:
                 )
                 break
             except RequestError as e:
+                if closing():
+                    return None, None       # cut off by Kodi's exit, that's not a problem worth a word
                 self._kodi_adapter.log(
                     message=f"Could not retrieve forecast from Home Assistant: {e.error_code} ({e.method} {e.url}): "
-                            f"{self._kodi_adapter.without_token(e.body or '')[:300]}",
+                            f"{self._kodi_adapter.without_secrets(e.body or '')[:300]}",
                     level=KodiLogLevel.ERROR
                 )
                 if not second_try and self._fixed_it_quietly(e):
@@ -80,6 +82,8 @@ class KodiHomeAssistantWeatherPlugin:
                     wait=self._kodi_adapter.wait,
                 )
             except RequestError as e:
+                if closing():
+                    return None, None
                 self._kodi_adapter.log(
                     message=f"No sun info ({e.error_code}), continuing without sunrise/sunset.",
                     level=KodiLogLevel.WARNING
@@ -112,6 +116,8 @@ class KodiHomeAssistantWeatherPlugin:
 
     def apply_forecast(self):
         forecast, sun_info = self._get_forecast_handling_errors()
+        if closing():
+            return          # it may be only half a forecast, don't keep that one for the next start
         if forecast is None:
             self._kodi_adapter.log(message="No forecasts were found.", level=KodiLogLevel.WARNING)
             self._fall_back_to_last_forecast()
